@@ -62,7 +62,7 @@ public enum ContactEvent: Sendable {
     case messageReceived(Message)
     /// One of *our* messages moved along `sending → sent → delivered → read` (or to `failed`).
     /// Keyed on the client id `send()` returned, which is what a UI already holds. One event covers
-    /// every transition; the design's `messageDelivered(MessageID)` could not express `read`.
+    /// every transition, including `read`, which a delivered-only event could not express.
     ///
     /// The server's id and ordering ride along on the `sent` transition that assigns them, so a UI
     /// holding the optimistic echo can move it out of the unsequenced tail into transcript order

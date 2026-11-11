@@ -5,9 +5,8 @@ import TouchpointCore
 @testable import TouchpointChat
 
 /// End-to-end through the real pieces: a `TouchpointSession` over a stub transport, the model the
-/// view observes, and the view itself. The unit tests cover each piece; this covers the wiring,
-/// which is where the first review round found the two defects that mattered — a sent message that
-/// never appeared, and a second presentation that received no events.
+/// view observes, and the view itself. The unit tests cover each piece; this covers the wiring:
+/// a sent message must appear, and a second presentation must receive events.
 @Suite("Chat UI integration", .serialized)
 @MainActor
 struct ChatIntegrationTests {

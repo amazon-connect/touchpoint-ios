@@ -622,7 +622,7 @@ struct TouchpointSessionTests {
         pump.cancel()
     }
 
-    // MARK: Review round
+    // MARK: Reconciliation and teardown edge cases
 
     @Test("Reconciliation pages back until the participant history is complete: an agent join older than the newest page still gates dispatch")
     func reconcilePagesForParticipants() async throws {

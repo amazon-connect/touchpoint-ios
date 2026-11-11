@@ -2,7 +2,7 @@ import Foundation
 import TouchpointCore
 
 /// The production chat transport: translates the upstream SDK's callback API into
-/// the coordinator's `TransportEvent` stream and closes the upstream gaps the design lists —
+/// the coordinator's `TransportEvent` stream and closes the upstream SDK's gaps —
 /// no `resendFailedMessage`, automatic `delivered` receipts for human-agent messages, typed errors
 /// at the boundary.
 ///

@@ -320,8 +320,8 @@ public final class LiveSyncClient: LiveSyncControl {
     private var contextPost: Task<Void, Never>?
     private var socketLoop: Task<Void, Never>?
     /// Which loop is current. `runSocket` clears `socketLoop` on the way out only if it is still its
-    /// own — the defect the proof of concept had was a loop that ended on its own and left the slot
-    /// occupied, making every later `connect()` a silent no-op.
+    /// own; otherwise a loop that ended on its own would leave the slot occupied, making every later
+    /// `connect()` a silent no-op.
     private var loopGeneration = 0
     private var isConnected = false
     private var invocationObservers: [UUID: AsyncStream<LiveSyncActionInvocation>.Continuation] = [:]
@@ -712,7 +712,7 @@ public final class LiveSyncClient: LiveSyncControl {
         try configuration.validate(credentials: creds)
         var request = URLRequest(url: try configuration.socketURL(credentials: creds))
         // `Sec-WebSocket-*` headers are owned by URLSession and must not be set here. No `Origin`:
-        // the proof of concept sent a hardcoded one that the backend never required.
+        // the backend does not require one.
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue("no-cache", forHTTPHeaderField: "Pragma")
         if let userAgent = configuration.userAgent {
@@ -871,7 +871,7 @@ public final class LiveSyncClient: LiveSyncControl {
         }
 
         // Not an HTTP response means the request did not reach the API as HTTP; treating it as
-        // success (the proof of concept did) would silently drop the context.
+        // success would silently drop the context.
         guard let http = response as? HTTPURLResponse else {
             throw LiveSyncError.requestFailed(description: "non-HTTP response \(type(of: response))")
         }

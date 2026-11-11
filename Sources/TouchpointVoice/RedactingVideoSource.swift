@@ -11,7 +11,7 @@ import Foundation
 /// the format is unrecognised — then forwarded to Chime's own sinks. With nothing marked the frame
 /// is forwarded untouched, so the stream is identical to today.
 ///
-/// **Deviation from the design note's "copy/mask":** the frame is masked *in place*. This source is
+/// **Masked in place, not copied.** This source is
 /// the sole sink of the in-app capture, so there is no other reader to preserve, and mutating the
 /// single buffer guarantees no un-redacted copy of a frame ever exists in memory — a stronger
 /// guarantee than masking a copy and leaving the original around to be collected later.

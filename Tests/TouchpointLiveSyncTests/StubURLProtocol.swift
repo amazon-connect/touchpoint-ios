@@ -6,7 +6,7 @@ final class StubURLProtocol: URLProtocol {
     struct Stub: Sendable {
         var statusCode: Int = 200
         var body: Data = Data()
-        /// Answer with a bare `URLResponse` rather than an `HTTPURLResponse` (defect 2 regression).
+        /// Answer with a bare `URLResponse` rather than an `HTTPURLResponse` (a non-HTTP response must not read as success).
         var nonHTTP: Bool = false
     }
 

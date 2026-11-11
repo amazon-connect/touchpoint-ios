@@ -3,10 +3,10 @@ import Testing
 import TouchpointCore
 @testable import TouchpointLiveSync
 
-// MARK: - The four defects
+// MARK: - Regressions
 
 extension LiveSyncStubBackedSuites {
-    @Suite("Live Sync defects fixed on absorption", .serialized)
+    @Suite("Live Sync regressions", .serialized)
     @MainActor
     struct LiveSyncDefectTests {
         @Test("D1: after the socket loop ends on its own, connect() works again (it used to be a silent no-op)")

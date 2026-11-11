@@ -4,10 +4,7 @@ import TouchpointCore
 
 @testable import TouchpointLiveSync
 
-// Inherited from the proof of concept. Mechanical edits only on absorption:
-// the import, credentials now come from a source rather than the configuration, `languageCode`
-// became a `LiveSyncChannel`, and the Origin assertion inverted (defect 4). Consent is granted here
-// so the inherited behaviour is unchanged; the gate has its own suite.
+// The client's transport behaviour. Consent is granted here; the consent gate has its own suite.
 private func makeConfiguration(
     languageCode: String = "en-US",
     stage: String? = nil
@@ -60,7 +57,7 @@ extension LiveSyncStubBackedSuites {
             #expect(query["apiKey"] == "test-api-key-placeholder")
             #expect(query["conversationId"] == "4411ca47-96d8-4bc8-88d8-1b7a6a1dcd98")
             #expect(query["type"] == "voice-plus")
-            #expect(request.value(forHTTPHeaderField: "Origin") == nil)   // defect 4: no hardcoded Origin
+            #expect(request.value(forHTTPHeaderField: "Origin") == nil)   // no hardcoded Origin
         }
 
         @Test("A stage suffixes both hosts, and the language code drives the channel")

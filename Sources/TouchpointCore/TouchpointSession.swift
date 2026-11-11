@@ -156,7 +156,7 @@ public final class TouchpointSession {
         // customer's end is honoured and no media or socket comes up. The contact the backend
         // already created is *not* ended — the SDK has no backend call for that — and is left to
         // Connect's own disconnect timeout. Closing it outright needs an `endContact` on
-        // `TouchpointBackend`; tracked in the phase-7 open items.
+        // `TouchpointBackend`.
         startGeneration &+= 1
         let generation = startGeneration
         isStarting = true
