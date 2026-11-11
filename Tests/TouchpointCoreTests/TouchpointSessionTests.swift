@@ -329,7 +329,7 @@ struct TouchpointSessionTests {
         pump.cancel()
     }
 
-    @Test("The session retains the registered LiveSyncControl so gating cannot silently vanish (M4)")
+    @Test("The session retains the registered LiveSyncControl so gating cannot silently vanish")
     func liveSyncRetained() async throws {
         let t = StubTransport()
         let (session, _, pump) = try await makeSession(transport: t)
@@ -1069,7 +1069,7 @@ struct SessionChoiceTests {
         pump.cancel()
     }
 
-    /// Android's rule (CV-6): past Connect's interactive-response limit the choice goes as its
+    /// Past Connect's interactive-response limit the choice goes as its
     /// words, so the conversation continues. Web drops it silently; refusing left a failed row.
     @Test("A choice too large for an interactive response is sent as its text")
     func oversizedChoiceFallsBackToText() async throws {

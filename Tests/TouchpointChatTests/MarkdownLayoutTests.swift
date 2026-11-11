@@ -3,8 +3,8 @@ import Testing
 import TouchpointCore
 @testable import TouchpointChat
 
-/// Design QA: markdown takes its natural width, so a bubble hugs its words (c56) and a centred
-/// welcome greeting centres every line (c22), at web's 18pt greeting size.
+/// Markdown takes its natural width, so a bubble hugs its words and a centred
+/// welcome greeting centres every line, at web's 18pt greeting size.
 @Suite("Markdown layout")
 @MainActor
 struct MarkdownLayoutTests {
@@ -95,7 +95,7 @@ struct MarkdownLayoutTests {
 }
 
 
-/// Design QA c16 and c33: no welcome screen in the phone's bottom-half dock; carousel cards at
+/// No welcome screen in the phone's bottom-half dock; carousel cards at
 /// web's 320, never wider than the scroll view.
 @Suite("Welcome in the dock, carousel width")
 @MainActor

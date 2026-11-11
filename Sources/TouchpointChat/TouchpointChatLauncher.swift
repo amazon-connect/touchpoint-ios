@@ -95,7 +95,7 @@ public struct TouchpointChatView: View {
     }
 
     /// The host's actions with restart wrapped, so the end a restart causes is not reported as the
-    /// contact ending (CV-2).
+    /// contact ending.
     private var wrappedActions: TouchpointChatActions {
         var wrapped = actions
         if let restart = actions.onRestart {
@@ -209,7 +209,7 @@ public struct TouchpointChatView: View {
     }
 }
 
-/// Decides whether a `.contactEnded` the view sees is a contact ending now (CV-2). The session
+/// Decides whether a `.contactEnded` the view sees is a contact ending now. The session
 /// replays an earlier end to a new subscriber, and a restart ends a contact on the way to the next;
 /// neither is what a host's `onContactEnded` means.
 struct ContactEndReporter: Equatable {

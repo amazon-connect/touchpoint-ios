@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Touchpoint icon set: web's icons (`ui/Icons.tsx`), drawn from their own path data rather
 /// than approximated by SF Symbols, which drew a different glyph for most of them and read larger
-/// at the same point size (design QA c03, c05 and others). The paths are in
+/// at the same point size. The paths are in
 /// `TouchpointIconPaths.swift`.
 ///
 /// **Trade-off:** a drawn shape does not thicken with the Bold Text setting the way a symbol does.

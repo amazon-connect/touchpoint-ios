@@ -25,7 +25,7 @@ struct GuideModalView: View {
     let onSubmit: @MainActor (_ viewName: String?, _ action: String, _ data: Data) -> Void
     let onComplete: @MainActor () -> Void
     let onClose: @MainActor () -> Void
-    /// Report a refused foreign-origin navigation to the host's error stream (I6). `nil` ⇒ not wired.
+    /// Report a refused foreign-origin navigation to the host's error stream. `nil` ⇒ not wired.
     var onSecurityRejection: (@MainActor (TouchpointError) -> Void)?
 
     @State private var state: LoadState = .loading
@@ -182,7 +182,7 @@ struct GuideWebView: UIViewRepresentable {
             case .allow: return .allow
             case .cancel:
                 // Defense in depth already blocks it; also surface the refusal so a host security
-                // log records an attempt to drive the renderer off its locked origin (I6). The URL
+                // log records an attempt to drive the renderer off its locked origin. The URL
                 // itself is not forwarded — only a non-sensitive reason.
                 onSecurityRejection?(.invalidConfiguration("guide renderer blocked a navigation to a foreign origin"))
                 return .cancel

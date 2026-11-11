@@ -103,11 +103,11 @@ public struct InteractiveContent: Sendable, Equatable, Codable {
     ///   the one web offers (`App.tsx:612`) — read leniently: `choiceId` or `id`, `choiceText`,
     ///   `text` or `label` (`:1031-1035`).
     ///
-    /// An element with no title is web's "Option N", with id `choice-<index>` (CV-7), and at most
-    /// ``maximumChoices`` are read (CV-4), as Android caps them.
+    /// An element with no title is web's "Option N", with id `choice-<index>`, and at most
+    /// ``maximumChoices`` are read.
     public var choices: [InteractiveChoice] { Array(allChoices.prefix(Self.maximumChoices)) }
 
-    /// Android's cap: a payload is not a reason to lay out a thousand buttons.
+    /// A payload is not a reason to lay out a thousand buttons.
     public static let maximumChoices = 100
 
     private var allChoices: [InteractiveChoice] {
@@ -303,7 +303,7 @@ public extension InteractiveContent {
             "action": action,
             "data": [
                 "content": ["title": action],
-                // Web's empty context beside the request (CV-5), as Android sends it.
+                // Web's empty context beside the request.
                 "modalityPayload": ["request": ["structured": ["choiceId": choice.id]], "context": [String: Any]()],
             ],
         ]

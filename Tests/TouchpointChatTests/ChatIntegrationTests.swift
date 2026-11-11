@@ -103,7 +103,7 @@ struct ChatIntegrationTests {
         #expect(model.canSend, "composing while reconnecting is what the outbox is for")
         await driver.fire { $0.onChatEnded() }
         #expect(await eventually { model.items.last == TranscriptLayout.Item.notice(id: TranscriptLayout.endedNoticeID, text: TouchpointStrings.endedStatus) })
-        // The drop said so, and with no recovery before the end it stays (Android's problem row).
+        // The drop said so, and with no recovery before the end it stays.
         #expect(model.items.contains { if case .error(_, TouchpointStrings.connectionLostNotice) = $0 { true } else { false } })
         #expect(!model.canSend)
         pump.cancel()

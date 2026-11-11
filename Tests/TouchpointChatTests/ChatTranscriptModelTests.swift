@@ -56,7 +56,7 @@ struct ChatTranscriptModelTests {
         model.setInitial([], hasMore: false)      // a first page landed: announcements are meaningful
         #expect(model.pendingAnnouncement == nil)
         model.ingest(.messageReceived(msg("hello", .inbound, seq: 1)))
-        #expect(model.pendingAnnouncement == "hello", "web speaks the message's words (CV-3)")
+        #expect(model.pendingAnnouncement == "hello", "web speaks the message's words")
         model.clearAnnouncement()
         #expect(model.pendingAnnouncement == nil)
         // Our own echo is not announced: the user just typed it.

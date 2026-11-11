@@ -47,7 +47,7 @@ public struct VoiceContactRequest: Sendable, Equatable, Codable {
     /// The host backend forwards it to `StartWebRTCContact` as `ClientToken`. Minted once per
     /// request so a retry of the *same* request carries the *same* token; always encoded (an absent
     /// token would let the backend treat every retry as unique, which is the bug). A UUID string
-    /// satisfies a typical `[A-Za-z0-9_-]{8,128}` token rule. (DM-1)
+    /// satisfies a typical `[A-Za-z0-9_-]{8,128}` token rule.
     public var clientToken: String
 
     public init(displayName: String, attributes: [String: String] = [:], screenShare: Bool = false,

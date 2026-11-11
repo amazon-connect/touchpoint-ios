@@ -104,7 +104,7 @@ struct WebParityMetricsTests {
         #expect(big.responseSpacing > m.responseSpacing)
         #expect(big.bodyFont != m.bodyFont)
         // Controls stop at 1.6×, so a four-item rail still fits a phone. Web has no Dynamic Type,
-        // so this is an iOS-only choice; it is the owner's decision, not an open question.
+        // so this is an iOS-only choice.
         #expect(big.iconButtonDiameter == 40 * 1.6)
         #expect(big.launchGlyphSize == 32 * 1.6)
         // The raw factor at this size is well above the cap — i.e. the cap is actually binding.

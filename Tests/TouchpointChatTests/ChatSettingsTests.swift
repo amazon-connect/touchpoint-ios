@@ -23,7 +23,7 @@ struct ChatSettingsTests {
         // Half a mode switch is no switch: the panel would open with no picker in it.
         #expect(!TouchpointChatActions(onWindowModeChange: { _ in }).hasBuiltInSettings)
         #expect(TouchpointChatActions(windowMode: .full, onWindowModeChange: { _ in }).hasBuiltInSettings)
-        // Host rows alone earn the panel (D3).
+        // Host rows alone earn the panel.
         var rows = TouchpointChatActions()
         rows.settingsRows = [TouchpointSettingsRow(label: "Call us", isProminent: true) {}]
         #expect(rows.hasBuiltInSettings)

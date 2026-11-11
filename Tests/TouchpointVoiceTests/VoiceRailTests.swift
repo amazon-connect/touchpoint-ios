@@ -181,7 +181,7 @@ struct VoiceRailTests {
         #expect(observed.count == countAfterEnd, "a post-end volume update was reported")
     }
 
-    // MARK: Speaking off-delay (c77, web `createSpeakingFlag`)
+    // MARK: Speaking off-delay (web `createSpeakingFlag`)
 
     /// A connected transport whose switch-off timers are held by `sleeper` until it fires.
     private func delayedRig() async throws -> (VoiceTransport, FakeMeetingSession, HeldVoiceClock, Recorder) {

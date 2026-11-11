@@ -151,7 +151,7 @@ struct ChatMarkdownTests {
         return found
     }
 
-    /// MD-1: web's DOMPurify defaults — http, https, mailto and tel; anything else loses its link.
+    /// Web's DOMPurify defaults — http, https, mailto and tel; anything else loses its link.
     @Test("http, https, mailto and tel stay tappable; javascript and hostless web links do not")
     func linkAllowlist() {
         #expect(links("[ok](https://example.com)") == ["https://example.com"])
@@ -163,7 +163,7 @@ struct ChatMarkdownTests {
         #expect(links("[no](https:nohost)").isEmpty)
     }
 
-    /// MD-2: Foundation autolinks `www.` (as http) and bare emails (as mailto), as web's GFM does.
+    /// Foundation autolinks `www.` (as http) and bare emails (as mailto), as web's GFM does.
     @Test("Bare https, www and email autolinks are linked")
     func autolinks() {
         #expect(links("see https://example.com now") == ["https://example.com"])
@@ -187,7 +187,7 @@ struct ChatMarkdownTests {
         return text[range].runs.first?.inlinePresentationIntent
     }
 
-    /// MD-3: web keeps what DOMPurify keeps and renders it. Unknown tags go and their text stays.
+    /// Web keeps what DOMPurify keeps and renders it. Unknown tags go and their text stays.
     @Test("Inline HTML: b/strong bold, i/em italic, s/del struck, br breaks, other tags dropped with text kept")
     func inlineHTMLRendered() throws {
         let text = try #require(paragraph("a <b>bold</b> <strong>strong</strong> <i>it</i> <em>em</em> <del>gone</del> <span>kept</span> x<br>y"))
@@ -292,7 +292,7 @@ struct ChatMarkdownTests {
         #expect(plain(ChatMarkdown.parse("go <a href='javascript:alert(1)'>here</a> now")) == ["p:go here now"])
     }
 
-    /// The defect MD-3 names: script and style text was shown. Dropped with their content, inline
+    /// A past defect: script and style text was shown. Dropped with their content, inline
     /// and as an HTML block, closed or not.
     @Test("<script> and <style> are dropped with their content, inline and as blocks")
     func scriptAndStyleDropped() {
@@ -305,7 +305,7 @@ struct ChatMarkdownTests {
         #expect(plain(ChatMarkdown.parse("`<script>x</script>` code")) == ["p:<script>x</script> code"])
     }
 
-    /// MD-4: web's `<img>` has no place here; its alt text links to the image instead.
+    /// Web's `<img>` has no place here; its alt text links to the image instead.
     @Test("An image's alt text links to the image; an unsafe image URL leaves plain text")
     func imageAltLinked() {
         #expect(links("![a chart](https://img.example/x.png)") == ["https://img.example/x.png"])
@@ -313,7 +313,7 @@ struct ChatMarkdownTests {
         #expect(links("![a chart](javascript:x)").isEmpty)
     }
 
-    /// MD-5: a list item is one VoiceOver element, so its links are offered as actions.
+    /// A list item is one VoiceOver element, so its links are offered as actions.
     @Test("Links inside text are listed for VoiceOver actions")
     func linkTargets() {
         guard case .list(_, let items) = ChatMarkdown.parse("- see [docs](https://d.example) and [mail](mailto:a@b.c)").first else {
@@ -325,7 +325,7 @@ struct ChatMarkdownTests {
 
     // MARK: Caps
 
-    /// MD-6: before parsing, like Android — past 20,000 characters or 12 levels of nesting the
+    /// Before parsing — past 20,000 characters or 12 levels of nesting the
     /// message is shown as its text.
     @Test("Oversized or over-nested input is shown as plain text, not parsed")
     func sourceBounds() {

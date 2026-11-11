@@ -4,9 +4,9 @@ import TouchpointCore
 
 /// Which screen the full-screen voice view shows. The decision is the pure
 /// ``screen(callState:everConnected:failed:)`` below, so "connecting vs live vs ended vs failed" is
-/// unit-testable without a running call (VO-1, VO-2). Mirrors `VoiceMiniRail.Phase` for the rail.
+/// unit-testable without a running call. Mirrors `VoiceMiniRail.Phase` for the rail.
 public enum VoiceScreen: Equatable, Sendable {
-    /// Placing or joining the call: the loader (web's `Loader`, Android's `Loader`).
+    /// Placing or joining the call: the loader (web's `Loader`).
     case connecting
     /// The call: the orb and the microphone (web's `FullscreenVoice` live branch).
     case live
@@ -22,7 +22,7 @@ extension VoiceScreen {
     /// reached `.connected`, and whether a start threw or the first-join deadline passed.
     ///
     /// The rule follows web: the error screen shows **only when the call never connected** — a
-    /// connect failure, a no-microphone start, or the VO-5 timeout. Once connected, any end (even a
+    /// connect failure, a no-microphone start, or the first-join timeout. Once connected, any end (even a
     /// lost connection Chime could not recover) is the "ended" screen, as web's `isTerminated` is.
     public static func screen(callState: VoiceCallState, everConnected: Bool, failed: Bool) -> VoiceScreen {
         if failed { return .failed }
@@ -34,7 +34,7 @@ extension VoiceScreen {
     }
 }
 
-/// An injectable sleep: the first-join timeout (VO-5) and the transport's speaking off-delay, so
+/// An injectable sleep: the first-join timeout and the transport's speaking off-delay, so
 /// both are testable without waiting. Mirrors `LiveSyncSleeping` in TouchpointLiveSync.
 protocol VoiceSleeping: Sendable {
     func sleep(for duration: Duration) async throws
@@ -44,7 +44,7 @@ struct ContinuousClockVoiceSleeper: VoiceSleeping {
     func sleep(for duration: Duration) async throws { try await Task.sleep(for: duration) }
 }
 
-/// The full-screen voice view's brain (VO-1…VO-5): it owns the call's lifecycle for the view —
+/// The full-screen voice view's brain: it owns the call's lifecycle for the view —
 /// starting it, restarting it, ending it, hanging up when the view goes away — tracks which screen
 /// to show, runs the first-join timeout, and exposes the Speakers toggle. Deliberately free of
 /// UIKit so every rule here is tested on macOS; ``TouchpointVoiceView`` is the thin SwiftUI layer
@@ -63,7 +63,7 @@ public final class TouchpointVoiceModel {
     /// Which screen to show. Recomputed from the call's state and the view's own facts.
     public private(set) var screen: VoiceScreen = .connecting
 
-    /// Whether the customer hears the other side (VO-4). A read-through to the facade, so the view
+    /// Whether the customer hears the other side. A read-through to the facade, so the view
     /// draws the Speakers control from one place.
     public var speakersOn: Bool { call.speakersOn }
 
@@ -87,7 +87,7 @@ public final class TouchpointVoiceModel {
     ///     facade's own `permissionPolicy`, so a host using this view configures the call with a
     ///     policy that allows the microphone (otherwise the call fails and the view offers Retry).
     ///   - firstJoinTimeout: how long a call may take to connect before it is treated as failed
-    ///     (VO-5). Defaults to the 30 s Android uses; not applied once the call has connected.
+    ///     Defaults to 30 s; not applied once the call has connected.
     public convenience init(call: TouchpointVoiceCall, firstJoinTimeout: Duration = .seconds(30)) {
         self.init(call: call, firstJoinTimeout: firstJoinTimeout, sleeper: ContinuousClockVoiceSleeper())
     }
@@ -128,7 +128,7 @@ public final class TouchpointVoiceModel {
     /// place a call for a view that is gone.
     @ObservationIgnored private var disappeared = false
 
-    /// The view went away: hang up, as web's unmount does (VO-3) — for a call the view started. A
+    /// The view went away: hang up, as web's unmount does — for a call the view started. A
     /// call it adopted, or handed to the host with ``minimise()``, is left running, so collapsing
     /// the full screen back to the rail does not end it. A rotation that merely re-creates the view
     /// is the host's concern — SwiftUI keeps the model across one.
@@ -152,7 +152,7 @@ public final class TouchpointVoiceModel {
         timeoutTask?.cancel()
     }
 
-    /// Restart (VO-3): hang up, then call again. The ended/failed screen's Retry, and a host's own
+    /// Restart: hang up, then call again. The ended/failed screen's Retry, and a host's own
     /// restart affordance, both land here.
     public func restart() {
         timeoutTask?.cancel()
@@ -173,13 +173,13 @@ public final class TouchpointVoiceModel {
         }
     }
 
-    /// End the call (VO-3). The header's red close and a host's End both call this; the connected
+    /// End the call. The header's red close and a host's End both call this; the connected
     /// call then ends and the view shows "The conversation has ended".
     public func end() {
         Task { @MainActor [call] in try? await call.end() }
     }
 
-    /// Toggle the Speakers control (VO-4): the other side's audio on or off.
+    /// Toggle the Speakers control: the other side's audio on or off.
     public func toggleSpeakers() {
         Task { @MainActor [call] in await call.setSpeakersOn(!call.speakersOn) }
     }
@@ -200,7 +200,7 @@ public final class TouchpointVoiceModel {
         recompute(for: state)
     }
 
-    /// The first-join deadline passed (VO-5). A no-op once the call connected, already failed, is
+    /// The first-join deadline passed. A no-op once the call connected, already failed, is
     /// restarting, or was handed to the host; otherwise the call is failed and hung up.
     func firstJoinDeadlineReached() {
         guard !everConnected, !failed, !restarting, !handedOff else { return }

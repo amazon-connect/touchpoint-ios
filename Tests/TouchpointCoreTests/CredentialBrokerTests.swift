@@ -113,7 +113,7 @@ struct CredentialBrokerTests {
         } catch { Issue.record("wrong error type \(error)") }
     }
 
-    @Test("Coalesced waiters receive the same mapped TouchpointError as the originator (C1)")
+    @Test("Coalesced waiters receive the same mapped TouchpointError as the originator")
     func coalescedWaitersGetMappedError() async {
         let backend = ScriptedBackend()
         await backend.setDelay(.milliseconds(80)); await backend.setFailNext(true)

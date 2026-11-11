@@ -245,7 +245,7 @@ public final class LiveSyncClient: LiveSyncControl {
         // The action socket is receive-only (context is POSTed, nothing is sent back on the wire),
         // so the decline reaches the host only, through the same `onError` / `actionHandlerFailed`
         // surface a failed action uses; the assistant is not told. The reason is deliberately
-        // non-sensitive and Android's.
+        // non-sensitive.
         report(.actionHandlerFailed(action: invocation.action, description: "declined by user"))
     }
 
@@ -581,8 +581,8 @@ public final class LiveSyncClient: LiveSyncControl {
     private func applyDispatch(_ state: DispatchState, reason: DispatchChangeReason?) {
         guard state != dispatchState else { return }
         // A sensitive action awaiting the customer's Allow must not run with a person on the
-        // contact — or across any other suspension (a reconnect still reconciling): fail safe, as
-        // Android does. Declined before the host hears of the suspension, so its UI never shows a
+        // contact — or across any other suspension (a reconnect still reconciling): fail safe.
+        // Declined before the host hears of the suspension, so its UI never shows a
         // prompt for a gate that is already shut.
         if state == .suspended { declinePendingConfirmation() }
         dispatchState = state

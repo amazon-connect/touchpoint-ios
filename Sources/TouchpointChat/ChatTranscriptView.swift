@@ -160,7 +160,7 @@ struct ChatTranscriptView: View {
     private let onSubmitView: (@MainActor (String?, String, Data) async -> Bool)?
     /// The host's instance-URL configuration for the guide renderer. `nil`: guide cards do not open.
     private let views: ConnectViewRendering?
-    /// Report a renderer security rejection (a refused foreign-origin navigation) to the host (I6).
+    /// Report a renderer security rejection (a refused foreign-origin navigation) to the host.
     private let onReportSecurityRejection: (@MainActor (TouchpointError) -> Void)?
     @State private var attachmentUpload: AttachmentUpload = .idle
     /// Bumped when a contact ends, so an upload still in flight then — a restart mid-upload, the
@@ -189,7 +189,7 @@ struct ChatTranscriptView: View {
     @State private var transcriptHeight: CGFloat = 0
     /// The panel's height, which caps the choices at web's `max-h-[40vh]`. Zero until measured.
     @State private var panelHeight: CGFloat = 0
-    /// The surface's available width, which drives the tablet thresholds (TB-1/TB-2). Zero until
+    /// The surface's available width, which drives the tablet thresholds. Zero until
     /// measured — below the breakpoint, so a phone's first frame is the phone layout.
     @State private var panelWidth: CGFloat = 0
 
@@ -239,7 +239,7 @@ struct ChatTranscriptView: View {
 
     private var metrics: TranscriptMetrics { TranscriptMetrics(scale: TranscriptMetrics.scale(for: typeSize), theme: theme) }
 
-    /// Which message rows begin a sender run — only consulted under participant info (OP-3).
+    /// Which message rows begin a sender run — only consulted under participant info.
     private var runStarts: Set<UUID> {
         options.showParticipantInfo ? TranscriptLayout.runStarts(in: model.items) : []
     }
@@ -316,7 +316,7 @@ struct ChatTranscriptView: View {
             let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
             // Also no taller than it is offered: a short panel or a grown composer can leave the
             // choices less than the cap, and they scroll in what is left rather than drawing over
-            // the composer (c53).
+            // the composer.
             return CGSize(width: proposal.width ?? natural.width,
                           height: min(natural.height, cap, proposal.height ?? .infinity))
         }
@@ -347,7 +347,7 @@ struct ChatTranscriptView: View {
     }
 
     /// The welcome screen's brand mark: the host's explicit `welcomeLogo` if given (the pre-options
-    /// API), else `options.brandIcon` when `welcomeScreenLogo` is on (OP-5/web's `welcomeScreenLogo`).
+    /// API), else `options.brandIcon` when `welcomeScreenLogo` is on (web's `welcomeScreenLogo`).
     /// Both are decorative — web marks the logo `role="presentation"`.
     @ViewBuilder
     private var welcomeLogoView: some View {
@@ -374,7 +374,7 @@ struct ChatTranscriptView: View {
     /// by ``ConversationLayout`` rather than here: a panel that opens with a lone field and no
     /// greeting is the thing this screen exists to avoid. This is only the logo and the greeting.
     ///
-    /// While connecting, web's animated `Loader` with the interim message as its label (c52).
+    /// While connecting, web's animated `Loader` with the interim message as its label.
     @ViewBuilder
     private func welcomeContent(_ messages: [Message]) -> some View {
         let hasGreeting = !messages.isEmpty
@@ -475,7 +475,7 @@ struct ChatTranscriptView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier(Self.noticeRowID)
         case .error(let id, let text):
-            // The connection problem is the only error row; tapping it away is Android's dismiss.
+            // The connection problem is the only error row; tapping it away dismisses it.
             TranscriptErrorRow(text: text, metrics: metrics,
                                onDismiss: id == TranscriptLayout.connectionProblemID ? { model.dismissConnectionProblem() } : nil)
         case .authentication(let card):
@@ -580,7 +580,7 @@ struct ChatTranscriptView: View {
         return a
     }
 
-    /// Whether the header bar is drawn at all (OP-4 brand icon counts).
+    /// Whether the header bar is drawn at all (a brand icon counts).
     private var drawsHeaderBar: Bool {
         ChatHeaderBar.drawsBar(hasTitle: header?.title != nil, hasRestart: headerRestartHook != nil,
                                hasSettings: settingsHook != nil, hasClose: onClose != nil,
@@ -632,7 +632,7 @@ struct ChatTranscriptView: View {
     private var floatingHeaderInset: CGFloat { metrics.iconButtonDiameter + metrics.controlPadding * 2 }
 
     /// The settings panel, welcome screen, or transcript-and-composer — each capped to web's 640
-    /// and centred on a wide surface (TB-1), a no-op on a phone.
+    /// and centred on a wide surface, a no-op on a phone.
     @ViewBuilder
     private var contentBody: some View {
         if showingSettings {
@@ -652,7 +652,7 @@ struct ChatTranscriptView: View {
 
     /// The welcome screen or the transcript, with the choices and the composer, in one
     /// ``ConversationLayout`` so the composer is the same view in both: sending the first message
-    /// keeps its focus and the keyboard (c53).
+    /// keeps its focus and the keyboard.
     @ViewBuilder
     private var conversation: some View {
         let welcome = TranscriptLayout.showsWelcomeScreen(enabled: options.welcomeScreen, isBottomDock: isBottomDock)
@@ -710,7 +710,7 @@ struct ChatTranscriptView: View {
     }
 
     var body: some View {
-        // TB-2: from a wide surface the header floats over the content (web `@3xl/main:absolute`);
+        // From a wide surface the header floats over the content (web `@3xl/main:absolute`);
         // below the breakpoint it stacks above it as before. Phones take the second path untouched.
         let floats = WideLayout.headerFloats(panelWidth)
         VStack(spacing: 0) {
@@ -1104,7 +1104,7 @@ struct ChatHeaderBar: View {
     var onCloseConversation: (() -> Void)?
     /// The built-in settings panel is showing: the settings button becomes "Close settings".
     var settingsOpen = false
-    /// The host's brand mark (OP-4, web's header `BrandIcon`): drawn leading, decorative.
+    /// The host's brand mark (web's header `BrandIcon`): drawn leading, decorative.
     var brandIcon: Image?
     /// The window the panel is presented in, if any: the brand is natural-width in `.mini`.
     var windowMode: TouchpointChatWindowMode?
@@ -1129,7 +1129,7 @@ struct ChatHeaderBar: View {
     }
 
     /// Whether there is a bar at all. A title-only `ChatHeader` with no handlers would otherwise
-    /// draw a blank strip; a brand icon alone (OP-4) is reason enough to draw the bar, as web's is.
+    /// draw a blank strip; a brand icon alone is reason enough to draw the bar, as web's is.
     static func drawsBar(hasTitle: Bool, hasRestart: Bool, hasSettings: Bool, hasClose: Bool,
                          hasBrandIcon: Bool = false) -> Bool {
         hasTitle || hasBrandIcon || !controls(hasRestart: hasRestart, hasSettings: hasSettings, hasClose: hasClose).isEmpty
@@ -1266,10 +1266,10 @@ struct MessageRow: View {
     let onFeedback: (@MainActor (Message, MessageFeedback) -> Void)?
     /// Whether this message's modalities still take a pick (web's `enabled`).
     var modalitiesEnabled = false
-    /// Customization options (OP-1…OP-3). The default value keeps today's rendering exactly.
+    /// Customization options. The default value keeps today's rendering exactly.
     var options: TouchpointChatOptions = .default
     /// Whether this row begins its sender's run. Under participant info the avatar and name are
-    /// drawn only on a run's first row (web/Android); ignored when participant info is off.
+    /// drawn only on a run's first row (as on web); ignored when participant info is off.
     var startsRun = true
     /// The sender's display name, resolved by the owner that holds the participant set. Only read
     /// under participant info.
@@ -1328,7 +1328,7 @@ struct MessageRow: View {
     }
 
     /// The message without participant info: today's layout, with each side's bubble now gated by
-    /// the options (OP-1/OP-2). An attachment is the pill alone — its own accessibility element, so
+    /// the options. An attachment is the pill alone — its own accessibility element, so
     /// the agent's stays a button — never combined or bubbled.
     private var messageUnit: some View {
         Group {
@@ -1348,7 +1348,7 @@ struct MessageRow: View {
                     if !isOutbound, let interactive = row.message.interactive,
                        !interactive.modalities.isEmpty || interactive.viewSummary != nil {
                         TranscriptModalitiesView(message: row.message, metrics: metrics, isEnabled: modalitiesEnabled)
-                            // Web's response column is `space-y-2`: 8pt from the words (c30).
+                            // Web's response column is `space-y-2`: 8pt from the words.
                             .padding(.top, hasLabelledContent ? metrics.messageSpacing - metrics.controlGap : 0)
                     }
                     // Web's agent stamp: its own line after the words and modalities, in the
@@ -1366,7 +1366,7 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: alignLeading ? .leading : .trailing)
     }
 
-    /// Participant info (OP-3) for the assistant and agents: a 24pt avatar column 8pt from the
+    /// Participant info for the assistant and agents: a 24pt avatar column 8pt from the
     /// content (web `flex gap-2`, `w-6`), the sender's name over the first row of a run. The content
     /// is the same `messageUnit`, so bubbles, delivery state, feedback and modalities behave exactly
     /// as they do without participant info.
@@ -1440,7 +1440,7 @@ struct MessageRow: View {
     }
 
     /// VoiceOver names the sender as the screen does: the participant-info name where it is shown,
-    /// the role label otherwise (matching Android).
+    /// the role label otherwise.
     private var accessibilitySender: String {
         participantInfo && !participantName.isEmpty ? participantName : ChatTranscriptModel.senderName(row.message)
     }
@@ -1460,8 +1460,7 @@ struct MessageRow: View {
     }
 
     /// The attachment pill: trailing for the customer and leading for the agent, with participant
-    /// info too (web `wrapFirstUser`, `justify-end`). **Deviation from Android**, which aligns every
-    /// pill leading under participant info. Its time, when shown, sits under it on the pill's side,
+    /// info too (web `wrapFirstUser`, `justify-end`). Its time, when shown, sits under it on the pill's side,
     /// 4pt in from the edge as the text rows' status row is (web stamps an upload like any other).
     private func attachmentRow(_ attachment: MessageAttachment) -> some View {
         VStack(alignment: alignLeading ? .leading : .trailing, spacing: metrics.messageSpacing) {
@@ -1489,7 +1488,7 @@ struct MessageRow: View {
     }
 
     /// The customer's words. A bubble (web default) fills `primary10` with `text-primary` ink (web
-    /// 8cebb4d, tier 90); without one (OP-1 off) the words are plain. They sit trailing behind the
+    /// 8cebb4d, tier 90); without one the words are plain. They sit trailing behind the
     /// 48pt gutter, with or without participant info.
     @ViewBuilder
     private var userMessageView: some View {
@@ -1504,7 +1503,7 @@ struct MessageRow: View {
     }
 
     /// The assistant's or agent's markdown. Plain by default (web: `agentMessageBubble` off); a
-    /// bubble (OP-1 on) fills `secondary40`. Markdown keeps its own ink tiers inside the bubble; a
+    /// bubble, when on, fills `secondary40`. Markdown keeps its own ink tiers inside the bubble; a
     /// `textColor` override applies to the plain-text sides, not to rendered markdown.
     @ViewBuilder
     private var agentMessageView: some View {
@@ -1520,8 +1519,8 @@ struct MessageRow: View {
         }
     }
 
-    /// Wraps `content` in the bubble for its side when that side is bubbled (OP-1), applying the
-    /// style overrides where set (OP-2). Overridden dimensions are the host's unscaled points times
+    /// Wraps `content` in the bubble for its side when that side is bubbled, applying the
+    /// style overrides where set. Overridden dimensions are the host's unscaled points times
     /// the Dynamic Type scale, so a custom bubble grows with text like the SDK's own.
     @ViewBuilder
     private func bubbled<Content: View>(_ content: Content, outbound: Bool) -> some View {
@@ -1543,7 +1542,7 @@ struct MessageRow: View {
     }
 
     /// The SDK's default bubble fills: the customer's `primary10` (today's rendering), the agent's
-    /// `secondary40` (Android's `agentMessageBubble` fill).
+    /// `secondary40`.
     private func defaultBubbleFill(outbound: Bool) -> Color {
         outbound ? theme.primary(.t10) : theme.secondary(.t40)
     }
@@ -1576,7 +1575,7 @@ struct MessageRow: View {
     }
 }
 
-/// Web's `ParticipantAvatar` (OP-3, `Messages.tsx:160-193`): an icon on a 20pt `primary10` disc in
+/// Web's `ParticipantAvatar` (`Messages.tsx:160-193`): an icon on a 20pt `primary10` disc in
 /// `primary60` ink for every role, or the host's `assistantIcon` at 16pt for the bot. Round or
 /// square. Decorative: the sender is in the message's own accessibility label.
 @MainActor
@@ -1636,7 +1635,7 @@ struct DeliveryStatusRow: View {
     let metrics: TranscriptMetrics
 
     /// Web's `MessageStatusRow`: Time, Check, CheckDouble for delivered and read (read in the
-    /// success colour), Error (design QA c26).
+    /// success colour), Error.
     static func glyph(for state: DeliveryState) -> TouchpointIcon {
         switch state {
         case .sending: .time
@@ -1885,7 +1884,7 @@ struct MessageComposer: View {
                         sending = false
                     }
                 } label: { TouchpointIconView(.send) }
-                    // Web's Send is IconButton `main`: the accent (c19, c49).
+                    // Web's Send is IconButton `main`: the accent.
                     .buttonStyle(TouchpointIconButtonStyle(.accent))
                     .accessibilityLabel(TouchpointStrings.sendButtonLabel)
                     // Web blocks Send while an attachment uploads (`Input.tsx:98-104`).
@@ -1940,7 +1939,7 @@ enum Announcer {
 /// Web's `ErrorMessage` (`ErrorMessage.tsx`): `bg-error-secondary`, `p-3`, `rounded-inner`, the
 /// Warning glyph at 16 in `text-error-primary`, 8 between them, and the words at `primary80`.
 /// `role="alert"` there; here the model announces it, so it is not read twice. With `onDismiss`,
-/// a tap dismisses it, as Android's `ErrorRow` does (web's cannot be dismissed).
+/// a tap dismisses it (web's cannot be dismissed).
 @MainActor
 struct TranscriptErrorRow: View {
     @Environment(\.touchpointTheme) private var theme

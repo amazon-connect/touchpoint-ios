@@ -16,7 +16,7 @@ struct DesignSystemTests {
         return t
     }
 
-    // MARK: Surface (T8)
+    // MARK: Surface
 
     @Test("The surface is opaque enough to read as a panel, and follows the colour scheme")
     func surfaceIsOpaqueAndSchemed() throws {
@@ -111,7 +111,7 @@ struct DesignSystemTests {
         }
     }
 
-    // MARK: Grain (T9)
+    // MARK: Grain
 
     @Test("The grain tile exists, is 160pt at the display scale, seeded (deterministic) and grainy")
     func noiseTile() throws {
@@ -185,7 +185,7 @@ struct DesignSystemTests {
         #expect(meanAcross < meanWithin * 3, "seam: \(meanAcross) across the join vs \(meanWithin) within")
     }
 
-    // MARK: Icon buttons (T10)
+    // MARK: Icon buttons
 
     private func iconButton(_ variant: TouchpointIconButtonStyle.Variant, size: TouchpointIconButtonStyle.Size = .regular,
                             disabled: Bool = false, scheme: ColorScheme = .light, framed: Bool = true) -> PixelProbe.Pixels? {
@@ -321,7 +321,7 @@ struct DesignSystemTests {
         #expect(chosen.meanLuminance(minAlpha: 0.02, overWhite: true) > p.meanLuminance(minAlpha: 0.02, overWhite: true) + 0.03)
     }
 
-    // MARK: Motion (T11)
+    // MARK: Motion
 
     @Test("Shimmer phase wraps every 1.5s")
     func shimmerPhase() {
@@ -440,7 +440,7 @@ struct DesignSystemTests {
         #expect(abs(Double(ring.opacity) - 0.5) < 0.01 && abs(Double(ring.red) - 0.5) < 0.01 && Double(ring.green) < 0.01)
     }
 
-    // MARK: Launch button (S1)
+    // MARK: Launch button
 
     @Test("The launch button is a 56pt disc at the default text size, and grows a pill when given a label")
     func launchButtonGeometry() throws {

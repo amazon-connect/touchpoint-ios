@@ -62,7 +62,7 @@ public struct TouchpointVoiceMiniRail: View {
                         .accessibilityHidden(phase == .connecting)
                         .overlay {
                             if phase == .connecting {
-                                // Web's VoiceMini shows its `LoaderAnimation` at 24 (c67).
+                                // Web's VoiceMini shows its `LoaderAnimation` at 24.
                                 TouchpointLoader(size: metrics.compactLoaderSize, label: TouchpointStrings.callConnecting)
                             }
                         }
@@ -228,7 +228,7 @@ enum VoiceMiniRail {
         var controls: [Control] = draggable ? [.dragHandle] : []
         if hasChat { controls.append(.chat) }
         if hasMenu { controls.append(.menu) }
-        // The route picker follows the microphone (D8, c75), so the order reads as web's speakers,
+        // The route picker follows the microphone, so the order reads as web's speakers,
         // microphone, then the iOS addition.
         controls += [.speakers, .microphone, .audioRoute]
         if screenShare != .unavailable { controls.append(.screenShare) }

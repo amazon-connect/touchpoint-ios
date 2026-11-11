@@ -264,7 +264,7 @@ public actor ConnectChatTransport: ContactTransport {
         return TranscriptPage(messages: messages, participantEvents: participantEvents, nextToken: token)
     }
 
-    /// The server's newest page as transcript lines (CV-1): a message's words as the transcript
+    /// The server's newest page as transcript lines: a message's words as the transcript
     /// shows them — an interactive message by its title, a JSON message by its text, never raw
     /// JSON — and no files, interim lines, events or receipts. Web's file shows raw `Content`.
     public func fetchTranscriptEntries(limit: Int) async throws -> [TranscriptEntry] {
@@ -392,7 +392,7 @@ public actor ConnectChatTransport: ContactTransport {
             // A slot pick has no bubble (web draws none); read back from history it stays hidden,
             // and matches the hidden row the session stored when it was sent.
             if content.isSlotResponse { return ("", content) }
-            // A Connect View submit (A7) is the same: the guide modal was the surface, the live send
+            // A Connect View submit is the same: the guide modal was the surface, the live send
             // stored an empty body, so a reload must read back the same. Web drops every customer
             // frame so it never shows this; this SDK reads history, so it hides it explicitly.
             if template == InteractiveContent.viewResourceResponseTemplateType { return ("", content) }

@@ -32,7 +32,7 @@ import TouchpointCore
 ///    filled before parsing.
 /// 5. A fenced code block keeps a trailing newline, which renders as a blank final line.
 ///
-/// ## HTML, links and bounds (Android parity, gap index MD-1…6)
+/// ## HTML, links and bounds
 /// - **Links** go to `http`, `https`, `mailto` and `tel` only — DOMPurify's defaults, which web
 ///   passes. A web link needs a host. Anything else keeps its text and loses its link. Foundation
 ///   autolinks bare `https://`, `www.` (as `http`) and email addresses (as `mailto`), as web's GFM does.
@@ -42,11 +42,11 @@ import TouchpointCore
 ///   as literal runs (`.inlineHTML` inside a paragraph, `.blockHTML` for a block of it), so this
 ///   file reads them, one tag at a time even when tags that touch arrive as one run; an HTML block
 ///   keeps its text but not its emphasis.
-/// - **Bounds** before parsing, as Android's: past ``maximumSourceLength`` characters or
+/// - **Bounds** before parsing: past ``maximumSourceLength`` characters or
 ///   ``maximumNesting`` levels of quotes and lists, the message is shown as its text.
 ///
 /// ## Named deviations from web
-/// - **Images are not rendered**; their alt text is, linked to the image (as Android does). Web
+/// - **Images are not rendered**; their alt text is, linked to the image. Web
 ///   renders `<img>`; fetching images named in transcript text is what kept MarkdownUI out.
 /// - **Task lists** (`- [ ] item`) render their brackets literally, as Foundation does not parse
 ///   them. Web shows a checkbox.
@@ -79,7 +79,7 @@ enum ChatMarkdown {
     static let maximumListItems = 200
     static let maximumTableRows = 50
     static let maximumTableColumns = 10
-    /// Android's bounds (`Markdown.kt` `MAX_SOURCE`, `MAX_DEPTH`), checked before Foundation parses.
+    /// Bounds checked before Foundation parses.
     static let maximumSourceLength = 20_000
     static let maximumNesting = 12
 
@@ -111,7 +111,7 @@ enum ChatMarkdown {
     /// regardless of which block they land in.
     static func prepareInlines(_ attributed: inout AttributedString) {
         attributed = renderingHTML(attributed)
-        // An image is its alt text, linked to the image (Android's rule; web draws the `<img>`).
+        // An image is its alt text, linked to the image (web draws the `<img>`).
         for run in attributed.runs where run.link == nil {
             if let image = run.imageURL { attributed[run.range].link = image }
         }
@@ -275,7 +275,7 @@ enum ChatMarkdown {
     }
 
     /// The links in a piece of text, in order, for VoiceOver actions where the text is one element
-    /// (a list item) and its links would otherwise be unreachable (MD-5).
+    /// (a list item) and its links would otherwise be unreachable.
     static func linkTargets(in text: AttributedString) -> [(label: String, url: URL)] {
         var targets: [(label: String, url: URL)] = []
         var previous: URL?
@@ -522,8 +522,8 @@ struct ChatMarkdownText: View {
 
     /// Each block takes its natural width, up to the column. Web's markdown is a block that hugs
     /// its content inside a `w-fit` bubble and fills the row without one; forcing the full width
-    /// here kept every bubble at the column's width (QA c56) and pinned centred welcome lines to
-    /// the leading edge (QA c22). A caller that needs the full row frames this view itself.
+    /// here kept every bubble at the column's width and pinned centred welcome lines to
+    /// the leading edge. A caller that needs the full row frames this view itself.
     var body: some View {
         VStack(alignment: alignment, spacing: metrics.markdownBlockSpacing) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
@@ -564,7 +564,7 @@ struct ChatMarkdownText: View {
                         ? "\(item.ordinal). \(String(item.text.characters))"
                         : String(item.text.characters))
                     // The item is one element, so its links would be unreachable; offer each as an
-                    // action instead (MD-5).
+                    // action instead.
                     .accessibilityActions {
                         ForEach(Array(ChatMarkdown.linkTargets(in: item.text).enumerated()), id: \.offset) { _, target in
                             Button(target.label) { openURL(target.url) }

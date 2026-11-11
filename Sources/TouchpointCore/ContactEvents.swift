@@ -96,7 +96,7 @@ public enum TransportEvent: Sendable, Equatable {
     case connected
     /// The transport's connection came back on its own — the vendor's socket re-established
     /// without a reconnect from the session. Treated as a reconnect: whatever arrived meanwhile may
-    /// be missing, so the session reconciles before Live Sync may dispatch again (CV-9).
+    /// be missing, so the session reconciles before Live Sync may dispatch again.
     case reestablished
     case disconnected(error: String?)
     /// An inbound message, or the server echo of one of ours (same `serverMessageID`; the store
@@ -115,7 +115,7 @@ public enum TransportEvent: Sendable, Equatable {
     case authenticationChanged(id: UUID, status: AuthenticationStatus)
     /// A security-relevant request the transport refused — a sign-in redirect whose scheme/host/path
     /// or `state` did not match. **Non-terminal**: the contact continues. The coordinator surfaces it
-    /// to the host as ``ContactEvent/failed(_:)`` so a host security log can record it (I6, BSC40).
+    /// to the host as ``ContactEvent/failed(_:)`` so a host security log can record it.
     /// Carries only a non-sensitive reason: never a URL with a query string, never a token.
     case securityRejection(TouchpointError)
     case contactEnded(EndReason)

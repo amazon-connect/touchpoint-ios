@@ -22,7 +22,7 @@ private func json(_ data: Data) -> [String: Any] {
 
 // MARK: - The outbound envelope (byte-for-byte vs web's submitView)
 
-@Suite("Connect View response envelope (A7)")
+@Suite("Connect View response envelope")
 struct ConnectViewEnvelopeTests {
     @Test("Web's submitView shape exactly: templateType ViewResource, version 1.0, viewName, action, data")
     func withViewName() throws {
@@ -61,7 +61,7 @@ struct ConnectViewEnvelopeTests {
 
 // MARK: - describeView mapping (web's ResolvedView)
 
-@Suite("Connect View definition resolution (A7)")
+@Suite("Connect View definition resolution")
 struct ConnectViewDefinitionTests {
     @Test("Stringified Template/InputSchema are parsed; Actions kept; metadata carried")
     func stringifiedContent() throws {
@@ -104,7 +104,7 @@ struct ConnectViewDefinitionTests {
 
 // MARK: - viewReference parsing from the transcript payload
 
-@Suite("ViewResource reference parsing (A7)")
+@Suite("ViewResource reference parsing")
 struct ConnectViewReferenceTests {
     private func reference(_ raw: String) -> ConnectViewReference? {
         InteractiveContent(templateType: "ViewResource", rawJSON: Data(raw.utf8)).viewReference
@@ -141,7 +141,7 @@ struct ConnectViewReferenceTests {
 
 // MARK: - Transport & session wiring
 
-@Suite("Connect View transport and session (A7)", .serialized)
+@Suite("Connect View transport and session", .serialized)
 @MainActor
 struct ConnectViewTransportTests {
     private struct Backend: TouchpointBackend {
@@ -218,7 +218,7 @@ struct ConnectViewTransportTests {
 
 // MARK: - Renderer security (pure, platform-neutral)
 
-@Suite("Connect View renderer security (A7)")
+@Suite("Connect View renderer security")
 struct ConnectViewRenderingTests {
     @Test("Only https Amazon Connect instance hosts are accepted")
     func originValidation() {

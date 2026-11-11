@@ -2714,7 +2714,7 @@
       }
     },
     "touchpoint.problem.dismiss": {
-      "comment": "VoiceOver hint on the connection-problem row: activating it dismisses the row (Android touchpoint_problem_dismiss).",
+      "comment": "VoiceOver hint on the connection-problem row: activating it dismisses the row.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2738,7 +2738,7 @@
       }
     },
     "touchpoint.sender.assistant": {
-      "comment": "Default name shown above the automated assistant's messages when participant info is on. Web/Android default: AI.",
+      "comment": "Default name shown above the automated assistant's messages when participant info is on. Web default: AI.",
       "extractionState": "manual",
       "localizations": {
         "en": {

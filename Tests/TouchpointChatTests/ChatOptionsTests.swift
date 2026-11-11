@@ -4,10 +4,10 @@ import TouchpointCore
 
 @testable import TouchpointChat
 
-/// B4 customization options (OP-1…OP-6). The decisions are pure and tested here; the rendering they
+/// Customization options. The decisions are pure and tested here; the rendering they
 /// drive is checked on the simulator by the integrator. References are to the web SDK's
-/// `interface.ts` and the Android SDK's `TouchpointChatOptions.kt`.
-@Suite("Customization options (B4)")
+/// `interface.ts`.
+@Suite("Customization options")
 struct ChatOptionsTests {
     private func message(_ body: String = "hi", _ direction: Direction = .inbound,
                          role: ParticipantRole = .assistant, participantID: String? = nil, seq: Int = 1) -> Message {
@@ -35,9 +35,9 @@ struct ChatOptionsTests {
         #expect(EnvironmentValues().touchpointChatOptions == .default)
     }
 
-    // MARK: OP-1 / OP-2 bubbles
+    // MARK: Bubbles
 
-    @Test("OP-1: the customer's side is gated by userMessageBubble, every inbound message by agentMessageBubble")
+    @Test("The customer's side is gated by userMessageBubble, every inbound message by agentMessageBubble")
     func bubbleGating() {
         #expect(ChatOptions.isBubbled(outbound: true, options: .default))     // user bubble on by default
         #expect(!ChatOptions.isBubbled(outbound: false, options: .default))   // agent bubble off by default
@@ -46,7 +46,7 @@ struct ChatOptionsTests {
         #expect(ChatOptions.isBubbled(outbound: false, options: both))
     }
 
-    @Test("OP-2: a bubble style applies only where that side's bubble is on, and only to that side")
+    @Test("A bubble style applies only where that side's bubble is on, and only to that side")
     func bubbleStyleGatedOnBubble() {
         let userStyle = TouchpointBubbleStyle(fill: .red)
         let agentStyle = TouchpointBubbleStyle(fill: .blue)
@@ -61,7 +61,7 @@ struct ChatOptionsTests {
         #expect(b.bubbleStyle(outbound: false) == agentStyle)
     }
 
-    @Test("OP-2: a style override is scaled with text; an unset part keeps the SDK default")
+    @Test("A style override is scaled with text; an unset part keeps the SDK default")
     func bubbleDimensionsScale() {
         let m1 = TranscriptMetrics(scale: 1), m2 = TranscriptMetrics(scale: 2)
         // Override present: the host's unscaled point value times the Dynamic Type scale.
@@ -71,9 +71,9 @@ struct ChatOptionsTests {
         #expect(m2.scaled(nil, default: m2.bubbleHorizontalPadding) == m2.bubbleHorizontalPadding)
     }
 
-    // MARK: OP-3 participant info
+    // MARK: Participant info
 
-    @Test("OP-3: avatar role is web's you / agent / bot — a supervisor and an unknown party are human")
+    @Test("Avatar role is web's you / agent / bot — a supervisor and an unknown party are human")
     func avatarRole() {
         #expect(ChatOptions.role(for: message("hi", .outbound)) == .you)
         #expect(ChatOptions.role(for: message(role: .agent)) == .agent)
@@ -83,7 +83,7 @@ struct ChatOptionsTests {
         #expect(ChatOptions.role(for: message(role: .system)) == .bot)
     }
 
-    @Test("OP-3: the display name is You, the assistant's name (or AI), or the agent's own name (or the role label)")
+    @Test("The display name is You, the assistant's name (or AI), or the agent's own name (or the role label)")
     func displayName() {
         func name(_ role: ChatOptions.AvatarRole, assistant: String? = nil, agent: String? = nil) -> String {
             ChatOptions.displayName(role: role, assistantName: assistant, agentName: agent,
@@ -97,7 +97,7 @@ struct ChatOptionsTests {
         #expect(name(.agent, agent: "Priya") == "Priya")           // the participant set's name wins
     }
 
-    @Test("OP-3: a run starts on the first row, on a change of sender, and after any notice between messages")
+    @Test("A run starts on the first row, on a change of sender, and after any notice between messages")
     func runStarts() {
         let bot1 = message(role: .assistant, seq: 1)
         let bot2 = message(role: .assistant, seq: 2)
@@ -120,7 +120,7 @@ struct ChatOptionsTests {
         #expect(starts.count == 5)
     }
 
-    @Test("OP-3: a continued run of the same sender draws no second avatar/name")
+    @Test("A continued run of the same sender draws no second avatar/name")
     func runContinues() {
         let bot1 = message(role: .assistant, seq: 1)
         let bot2 = message(role: .assistant, seq: 2)
@@ -129,9 +129,9 @@ struct ChatOptionsTests {
         #expect(starts == [bot1.clientMessageID])
     }
 
-    // MARK: OP-5 welcome
+    // MARK: Welcome
 
-    @Test("OP-5: the welcome screen is used only when the model offered one and the switch is on")
+    @Test("The welcome screen is used only when the model offered one and the switch is on")
     func welcomeGating() {
         let opening = [message(role: .assistant)]
         #expect(ChatOptions.usesWelcome(modelWelcome: opening, enabled: true))
@@ -139,7 +139,7 @@ struct ChatOptionsTests {
         #expect(!ChatOptions.usesWelcome(modelWelcome: nil, enabled: true))       // not a welcome moment
     }
 
-    @Test("OP-5: the welcome logo shows only with a brand icon, the switch on, and the welcome screen on")
+    @Test("The welcome logo shows only with a brand icon, the switch on, and the welcome screen on")
     func welcomeLogo() {
         #expect(ChatOptions.showsWelcomeLogo(hasBrandIcon: true, options: .default))
         #expect(!ChatOptions.showsWelcomeLogo(hasBrandIcon: false, options: .default))
@@ -149,9 +149,9 @@ struct ChatOptionsTests {
                                               options: TouchpointChatOptions(welcomeScreen: false)))
     }
 
-    // MARK: OP-6 font family (a theme token)
+    // MARK: Font family (a theme token)
 
-    @Test("OP-6: the theme's font family flows to the metrics; the default is the platform face")
+    @Test("The theme's font family flows to the metrics; the default is the platform face")
     func fontFamily() {
         #expect(TouchpointTheme.default.fontFamily == nil)
         #expect(TranscriptMetrics(scale: 1).fontFamily == nil)

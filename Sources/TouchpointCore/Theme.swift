@@ -15,9 +15,9 @@ import AppKit
 /// Every colour token is a `Color`, not a hex string, and that is deliberate: a hex string cannot
 /// carry a light and dark pair, so any integrator-set colour would lose Dark Mode.
 ///
-/// A host **may** override the font family (web's theme `fontFamily`, `Theme.tsx`; Android's
-/// `TouchpointTheme.fontFamily`). It was excluded to protect Dynamic Type; that call is
-/// reversed here to close the Android/web parity gap (OP-6), because the override is applied in a
+/// A host **may** override the font family (web's theme `fontFamily`, `Theme.tsx`). It was
+/// excluded to protect Dynamic Type; that call is
+/// reversed here to match web, because the override is applied in a
 /// way that keeps Dynamic Type scaling — see ``TranscriptMetrics/fontFamily`` and the `textFont`
 /// helper. Text sizes are still exposed only through `TranscriptMetrics`; `fontFamily` chooses the
 /// face, not the size.
@@ -77,8 +77,8 @@ public struct TouchpointTheme: Sendable, Equatable {
     /// look web describes — and is what a host wrapping the SDK view in a surface of its own should
     /// set on **its** copy, so the depth layers are painted once rather than stacked.
     public var backgroundDepthLayer: Bool
-    /// The font family applied to the SDK's **text** (web's theme `fontFamily`, `Theme.tsx:598`;
-    /// Android's `TouchpointTheme.fontFamily`). A family or PostScript name as `Font.custom` takes
+    /// The font family applied to the SDK's **text** (web's theme `fontFamily`, `Theme.tsx:598`).
+    /// A family or PostScript name as `Font.custom` takes
     /// it; `nil` is the platform's own face, which is web's default (its stack resolves to the
     /// system font). It sets the face only — sizes stay with `TranscriptMetrics`, and Dynamic Type
     /// is preserved (see `TranscriptMetrics.textFont`). Glyphs (SF Symbols) are never refaced.
@@ -435,7 +435,7 @@ package struct TranscriptMetrics: Sendable, Equatable {
     /// Control geometry stops growing at 1.6×, where text and the space around text keep scaling
     /// linearly.
     ///
-    /// **Settled deviation** (owner's decision). Web has no Dynamic Type at all,
+    /// **Deviation.** Web has no Dynamic Type at all,
     /// so there is no parity answer to copy and this is an iOS-only choice either way. At the
     /// largest accessibility size the raw factor is 2.5×, which makes a 40pt icon button 100pt and
     /// leaves a four-item voice rail unable to fit a phone's width.
@@ -514,7 +514,7 @@ package struct TranscriptMetrics: Sendable, Equatable {
     /// Web's upload chip: the 16pt status slot (`w-4 h-4`) and its 6pt pulsing dot (`w-1.5 h-1.5`).
     package var attachmentStatusSize: CGFloat { 16 * controlScale }
     package var attachmentPulseDot: CGFloat { 6 * controlScale }
-    /// The selected card's border (`border-accent`) is the 1px border at accent colour (c34).
+    /// The selected card's border (`border-accent`) is the 1px border at accent colour.
     package var modalitySelectedBorderWidth: CGFloat { hairline }
 
     // Controls (capped, see `controlScale`)
@@ -563,11 +563,11 @@ package struct TranscriptMetrics: Sendable, Equatable {
 
     /// A **text** font at `base` points times the Dynamic Type `scale`, in the theme's face.
     ///
-    /// The face is the theme's `fontFamily` (OP-6), or the platform font when unset. Only text
+    /// The face is the theme's `fontFamily`, or the platform font when unset. Only text
     /// routes through here; SF Symbol glyphs keep `.system` so a refaced theme does not reface an
     /// icon it has no glyph for.
     ///
-    /// **Deviation (OP-6).** The brief suggested `Font.custom(_:size:relativeTo:)`, which scales the
+    /// **Not `Font.custom(_:size:relativeTo:)`**, which scales the
     /// given size a second time by the current Dynamic Type category. This grid already folds
     /// Dynamic Type into `scale` (see `scale(for:)`), and `size` is pre-scaled by it; `relativeTo`
     /// would compound it, and worse, put text on SwiftUI's scaling curve while spacing stays on this
@@ -604,7 +604,7 @@ package struct TranscriptMetrics: Sendable, Equatable {
     /// Web's `TextButton`: 20px horizontal / 16px vertical (`ui/TextButton.tsx`).
     package var textButtonHorizontalPadding: CGFloat { 20 * scale }
     package var textButtonVerticalPadding: CGFloat { 16 * scale }
-    /// Web's text button is 56 tall at the default size: `py-4` around a 24px line (design QA c08).
+    /// Web's text button is 56 tall at the default size: `py-4` around a 24px line.
     /// Ours is shorter by the line-height difference, so the floor is stated; padding grows it past
     /// that at larger text sizes.
     package var textButtonMinHeight: CGFloat { 56 * scale }

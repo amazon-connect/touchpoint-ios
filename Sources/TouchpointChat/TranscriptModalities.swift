@@ -41,7 +41,7 @@ extension EnvironmentValues {
     @Entry var touchpointGuideActions = GuideActions()
 }
 
-/// The transcript's hooks for a Connect View / guide card (A7). All optional: a chat with no
+/// The transcript's hooks for a Connect View / guide card. All optional: a chat with no
 /// rendering configured leaves them `nil`, and the card keeps its non-interactive behaviour.
 struct GuideActions {
     /// Resolve a `viewToken` into its definition (web's `describeView`). `nil` on failure.
@@ -51,7 +51,7 @@ struct GuideActions {
     /// The host's instance-URL configuration. `nil` ⇒ guide cards do not open.
     var rendering: ConnectViewRendering?
     /// Report a security-relevant rejection the renderer web view made at runtime — a navigation to
-    /// a foreign origin that the navigation delegate refused (I6, BSC40). Routed to the host's error
+    /// a foreign origin that the navigation delegate refused. Routed to the host's error
     /// stream. `nil` ⇒ not wired (the navigation is still refused regardless).
     var onSecurityRejection: (@MainActor (TouchpointError) -> Void)?
 
@@ -267,7 +267,7 @@ struct ModalityCarouselView: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         // Web's carousel bleeds into the transcript's padding (`Carousel.tsx`, `px-2 -mx-2`), so
-        // the next card runs to the panel's edge rather than being cut at the text column (QA c33).
+        // the next card runs to the panel's edge rather than being cut at the text column.
         // Trailing only: the first card stays aligned with the message text, which a leading bleed
         // would break under participant info's avatar column. The matching content margin lets the
         // last card scroll back into the column.
@@ -312,7 +312,7 @@ struct ModalityDateInputView: View {
             } label: {
                 TouchpointIconView(.arrowForward)
             }
-            // Web's date submit is IconButton `main` with ArrowForward (c36).
+            // Web's date submit is IconButton `main` with ArrowForward.
             .buttonStyle(TouchpointIconButtonStyle(.accent))
             .disabled(!isEnabled || sent)
             .accessibilityLabel(TouchpointStrings.modalityDateSubmitLabel)
@@ -320,7 +320,7 @@ struct ModalityDateInputView: View {
         .padding(.leading, metrics.controlPaddingWide)
         .padding(.trailing, metrics.controlPadding)
         .padding(.vertical, metrics.controlGap)
-        // Web's date input fills the message column (c38).
+        // Web's date input fills the message column.
         .frame(maxWidth: .infinity)
         .background(theme.primary(.t5), in: TouchpointShape.rounded(metrics.outerRadius))
         .overlay { TouchpointShape.rounded(metrics.outerRadius).strokeBorder(theme.primary(.t10), lineWidth: metrics.hairline) }
@@ -347,7 +347,7 @@ struct ModalityVideoView: View {
             poster
             #endif
         }
-        // Web's video fills the message column at 16:9 (`DefaultVideo.tsx`, `w-full`; c40).
+        // Web's video fills the message column at 16:9 (`DefaultVideo.tsx`, `w-full`).
         .frame(maxWidth: .infinity)
         .aspectRatio(16 / 9, contentMode: .fit)
         .clipShape(TouchpointShape.rounded(metrics.innerRadius))
@@ -363,7 +363,7 @@ struct ModalityVideoView: View {
                 }
                 Color.black.opacity(0.3)
                 // Web's Play at 28 in a 56 disc, `bg-black/50 backdrop-blur-sm` (`DefaultVideo.tsx:71`).
-                // The material is forced dark so the disc reads the same on any poster (c46).
+                // The material is forced dark so the disc reads the same on any poster.
                 TouchpointIconView(.play, size: metrics.modalityPlayGlyphSize)
                     .foregroundStyle(.white)
                     .frame(width: metrics.modalityPlayButtonDiameter, height: metrics.modalityPlayButtonDiameter)

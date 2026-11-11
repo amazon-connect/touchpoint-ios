@@ -59,7 +59,7 @@ public enum TouchpointError: Error, Sendable, Equatable, Hashable {
 
 // MARK: - Redaction
 // The default `String(describing:)` of an enum prints associated values verbatim, which for
-// `httpFailure` would leak the response body. Redact it to a length, matching Android's `toString`.
+// `httpFailure` would leak the response body. Redact it to a length.
 extension TouchpointError: CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String {
         switch self {

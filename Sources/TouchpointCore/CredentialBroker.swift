@@ -88,7 +88,7 @@ public actor CredentialBroker: LiveSyncCredentialSource {
         if liveSync == nil { liveSync = await loadFromKeychain() }
         if let cached = liveSync, isFresh(cached) { return cached.value }
 
-        // Every waiter — originator or coalesced — receives the same mapped error (C1), and every
+        // Every waiter — originator or coalesced — receives the same mapped error, and every
         // waiter gets the same early-refresh fallback: a refresh failure must not turn a credential
         // that is still valid into a failed call. The fallback is re-read at failure time so a
         // credential that expired during the vend, or was invalidated during it, is never returned.
