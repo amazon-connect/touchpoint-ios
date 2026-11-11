@@ -25,7 +25,7 @@ Modes:
 Re-running after new keys land: `python3 Scripts/web_copy.py apply`. New keys without
 a MAP entry below are left `en`-only (untouched); to translate one, add a MAP line.
 
-    python3 -I Scripts/web_copy.py refresh ../../reference/touchpoint/src/utils/useCopy.ts
+    python3 -I Scripts/web_copy.py refresh <web SDK checkout>/src/utils/useCopy.ts
     python3 -I Scripts/web_copy.py apply
     python3 -I Scripts/web_copy.py check
 """

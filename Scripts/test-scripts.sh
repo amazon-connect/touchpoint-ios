@@ -62,7 +62,11 @@ expect_count 8 "secret-scan: " "D2 must-fail fixture: all 8 findings" sh "$S/sca
 printf 'example host\texample-private\\.test\n' > "$WORK/extra-patterns.txt"
 printf 'see https://wiki.example-private.test/page\n' > "$WORK/extra-fixture.txt"
 expect_fail "secret-scan: example host" "D2n TP_SCAN_PATTERNS adds its patterns" env TP_SCAN_PATTERNS="$WORK/extra-patterns.txt" sh "$S/scan-secrets.sh" "$WORK/extra-fixture.txt"
-expect_pass "D2o without TP_SCAN_PATTERNS the same text passes" sh "$S/scan-secrets.sh" "$WORK/extra-fixture.txt"
+expect_pass "D2o without TP_SCAN_PATTERNS the same text passes" env TP_SCAN_PATTERNS= sh "$S/scan-secrets.sh" "$WORK/extra-fixture.txt"
+# The pattern file necessarily matches itself; a tree scan with it inside the root skips it.
+mkdir -p "$WORK/selfskip" && (cd "$WORK/selfskip" && git init -q) && \
+    printf 'self\tselfskip-marker\n# selfskip-marker\n' > "$WORK/selfskip/patterns.txt"
+expect_pass "D2s a tree scan skips the pattern file itself" env TP_SCAN_ROOT="$WORK/selfskip" TP_SCAN_PATTERNS="$WORK/selfskip/patterns.txt" sh "$S/scan-secrets.sh"
 expect_exit 2 "D2m a named pattern file that is missing is an error" env TP_SCAN_PATTERNS="$WORK/no-such-patterns.txt" sh "$S/scan-secrets.sh" "$F/scan/clean.txt"
 printf 'broken\t(unclosed\n' > "$WORK/bad-patterns.txt"
 expect_exit 2 "D2r a pattern file with an invalid regex is an error, not a finding" env TP_SCAN_PATTERNS="$WORK/bad-patterns.txt" sh "$S/scan-secrets.sh" "$F/scan/clean.txt"
