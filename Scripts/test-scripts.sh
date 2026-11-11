@@ -58,14 +58,11 @@ expect_pass "C8 scaled metrics pass"             sh "$S/lint.sh" "$F/lint/f9-cle
 echo "scan-secrets.sh (secret-scan)"
 expect_pass "D1 clean fixture passes"                sh "$S/scan-secrets.sh" "$F/scan/clean.txt"
 expect_count 8 "secret-scan: " "D2 must-fail fixture: all 8 findings" sh "$S/scan-secrets.sh" "$F/scan/must-fail.txt"
-# The internal patterns exist only in internal checkouts; a public tree runs D2 alone.
-if [ -f "$S/internal/scan-patterns.txt" ]; then
-    expect_count 11 "secret-scan: " "D2i internal must-fail fixture: all 11 findings" sh "$S/scan-secrets.sh" "$S/internal/scan-must-fail.txt"
-    expect_count 11 "secret-scan: " "D2n TP_SCAN_PATTERNS loads the internal patterns from elsewhere" env TP_SCAN_PATTERNS="$S/internal/scan-patterns.txt" sh "$S/scan-secrets.sh" "$S/internal/scan-must-fail.txt"
-    # One finding per line, first pattern wins: the fixture's account page (its line 6) must reach
-    # its own rule, not the link rule. Named by line: this script is public, the fixture is not.
-    expect_fail "scan-must-fail.txt:6: secret-scan: AWS account id" "D2a the internal account page is reported as an account id" sh "$S/scan-secrets.sh" "$S/internal/scan-must-fail.txt"
-fi
+# An extra pattern file adds rules; without it the same text is clean.
+printf 'example host\texample-private\\.test\n' > "$WORK/extra-patterns.txt"
+printf 'see https://wiki.example-private.test/page\n' > "$WORK/extra-fixture.txt"
+expect_fail "secret-scan: example host" "D2n TP_SCAN_PATTERNS adds its patterns" env TP_SCAN_PATTERNS="$WORK/extra-patterns.txt" sh "$S/scan-secrets.sh" "$WORK/extra-fixture.txt"
+expect_pass "D2o without TP_SCAN_PATTERNS the same text passes" sh "$S/scan-secrets.sh" "$WORK/extra-fixture.txt"
 expect_exit 2 "D2m a named pattern file that is missing is an error" env TP_SCAN_PATTERNS="$WORK/no-such-patterns.txt" sh "$S/scan-secrets.sh" "$F/scan/clean.txt"
 printf 'broken\t(unclosed\n' > "$WORK/bad-patterns.txt"
 expect_exit 2 "D2r a pattern file with an invalid regex is an error, not a finding" env TP_SCAN_PATTERNS="$WORK/bad-patterns.txt" sh "$S/scan-secrets.sh" "$F/scan/clean.txt"

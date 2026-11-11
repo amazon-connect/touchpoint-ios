@@ -1,7 +1,7 @@
 #!/bin/sh
-# Secret scan: no credential, internal hostname, internal account identifier, or internal link in
-# committed source. The repository history is destined to be public and cannot be sanitised
-# retroactively, so this runs from the first commit.
+# Secret scan: no credential, key, token or AWS account identifier in committed source. The
+# repository history is public and cannot be sanitised retroactively, so this runs from the first
+# commit.
 #
 #   Scripts/scan-secrets.sh                 whole tree: tracked files plus untracked ones not ignored,
 #                                           honouring .secretscan-allow
@@ -43,14 +43,12 @@ if [ "$MODE" != explicit ] && [ -f "$ROOT/.secretscan-allow" ]; then
     ALLOW=$(grep -v '^#' "$ROOT/.secretscan-allow" | grep -v '^[[:space:]]*$')
 fi
 
-# Internal-only patterns (internal hosts, tools and service hostnames) live beside this script in
-# internal checkouts and are never exported. TP_SCAN_PATTERNS names another file: the export scans
-# the public tree with the internal checkout's. A named file that is missing is an error, not a pass.
+# TP_SCAN_PATTERNS names an extra pattern file (label<TAB>regex per line, '#' comments) for strings
+# that are yours to keep out, such as your own hostnames. A named file that is missing is an error,
+# not a pass.
 EXTRA=${TP_SCAN_PATTERNS:-}
 if [ -n "$EXTRA" ]; then
     [ -f "$EXTRA" ] || { echo "scan-secrets: no such pattern file: $EXTRA"; exit 2; }
-elif [ -f "$(dirname "$0")/internal/scan-patterns.txt" ]; then
-    EXTRA="$(cd "$(dirname "$0")" && pwd)/internal/scan-patterns.txt"
 fi
 
 python3 -I - "$ROOT" "$MODE" "$ALLOW" "$LIST" "$EXTRA" <<'PY'
@@ -58,7 +56,7 @@ import os, re, subprocess, sys
 root, mode, allow_raw, listfile, extra = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 allow = [a.strip() for a in allow_raw.splitlines() if a.strip()]
 
-# The generic patterns. Internal hosts, links and service hostnames are the internal file's (above).
+# The built-in patterns. TP_SCAN_PATTERNS (above) appends to them.
 PATTERNS = [
     ("AWS access key id",   re.compile(r'\b(?:AKIA|ASIA)[0-9A-Z]{16}\b')),
     # Quoted, or in the credentials-file `key = value` form.
@@ -106,7 +104,7 @@ for rel in open(listfile, 'rb').read().decode('utf-8', 'surrogateescape').split(
     if shown.replace('\\', '/').endswith('Scripts/scan-secrets.sh'):
         continue  # the pattern definitions necessarily contain the strings they match
     if extra and os.path.realpath(rel if os.path.isabs(rel) else os.path.join(root, rel)) == os.path.realpath(extra):
-        continue  # and so do the internal ones
+        continue  # and so does an extra pattern file
     if os.path.splitext(shown)[1].lower() in BINARY_EXT:
         continue
     data = content(rel)

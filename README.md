@@ -562,7 +562,7 @@ enforces:
 | Gate | Requirement |
 | --- | --- |
 | `Scripts/lint.sh` | No `fatalError`, `preconditionFailure`, `precondition`, `assert`, `assertionFailure`, `exit`, or force-unwrap in library code; no literal font sizes or bare-number dimensions in view code (use the scaled metrics) |
-| `Scripts/scan-secrets.sh` | No credential, internal hostname, account identifier, internal link, or pre-publication vendor/service naming in committed source. Scans staged blobs (pre-commit) and untracked files (whole-tree) |
+| `Scripts/scan-secrets.sh` | No credential, key, token or AWS account identifier in committed source; `TP_SCAN_PATTERNS` names a file of extra patterns. Scans staged blobs (pre-commit) and untracked files (whole-tree) |
 | `Scripts/check-build-graph.sh` | `TouchpointChat` does not transitively link Chime; Core and LiveSync link neither external SDK. Transitive across all resolved packages |
 | `Scripts/check-privacy-manifests.sh` | Every target ships a valid `PrivacyInfo.xcprivacy` |
 | `Scripts/check-inherited-declarations.sh` | The privacy declarations every linked dependency merges into a host are a reviewed baseline (`Scripts/inherited-declarations.json`); a dependency bump that changes them fails until re-reviewed |

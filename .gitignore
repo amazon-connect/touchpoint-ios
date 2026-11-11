@@ -49,24 +49,7 @@ DerivedData/
 ## Logs and scratch
 *.log
 
-## Internal working files — never committed
-# Planning and agent notes, the internal test environment and its state, internal-only docs and
-# tooling, and editor or tool scratch. None of it belongs in this repository.
-/.agents/
-/.notes/
-/?/
-/Config
-/TODO.md
-/docs/internal/
-/docs/decisions/
-/docs/design/
-/docs/testing/
-/Scripts/env/
-/Scripts/internal/
-/Tests/E2E/
-secrets.env
-config.env
-.state/
+# Anything else that is yours alone (notes, scratch, local tooling): list it in .git/info/exclude.
 
 ## Sample app and backend: local configuration, test credentials and build output
 live-connection.json
