@@ -53,9 +53,11 @@ public enum LiveSyncConnectionState: Sendable, Equatable {
 ///         break
 ///     }
 /// }
-/// client.connect()
 ///
-/// await client.setConsent(.granted)      // from the consent sheet
+/// // Open the socket only once the customer agrees (from the consent sheet), and again after a
+/// // re-grant: under `.held` a connected client would fetch keys and could act before the answer.
+/// await client.setConsent(.granted)
+/// client.connect()
 /// ```
 ///
 /// Context is normally advertised through the declarative layer; `sendContext` is the

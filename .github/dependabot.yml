@@ -9,3 +9,12 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The demo backend's npm packages (AWS CDK, the AWS SDK, the Agentic CX Designer SDK).
+  - package-ecosystem: npm
+    directory: /Demo/backend
+    schedule:
+      interval: weekly
+    groups:
+      demo-backend:
+        patterns: ["*"]

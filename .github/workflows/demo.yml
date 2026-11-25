@@ -1,0 +1,84 @@
+name: Demo
+
+# The Acme Bank demo: the app builds against this SDK (macOS), and its AWS CDK backend type-checks,
+# tests and synthesizes (Linux). Needs no AWS credentials and deploys nothing. Not a required check;
+# runs only when the demo, the SDK sources or this workflow change.
+on:
+  pull_request:
+    paths:
+      - 'Demo/**'
+      - 'Sources/**'
+      - 'Package.swift'
+      - 'Scripts/demo-project.sh'
+      - 'Scripts/build-demo.sh'
+      - '.github/workflows/demo.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'Demo/**'
+      - 'Sources/**'
+      - 'Package.swift'
+      - 'Scripts/demo-project.sh'
+      - 'Scripts/build-demo.sh'
+      - '.github/workflows/demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app:
+    name: demo app
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        id: toolchain
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          xcodebuild -version
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # Read only: the CI workflow's check job saves the one shared cache.
+      - name: Restore the Swift package cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ hashFiles('Package.swift') }}-${{ steps.toolchain.outputs.week }}
+          restore-keys: spm-
+
+      - name: make demo
+        run: make demo
+
+  backend:
+    name: demo backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Demo/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Demo/backend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: cdk synth
+        run: npx cdk synth --quiet -c instanceId=00000000-0000-0000-0000-000000000000
+        env:
+          AWS_REGION: us-west-2
+          CDK_DEFAULT_ACCOUNT: '000000000000'
