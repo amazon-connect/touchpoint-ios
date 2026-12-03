@@ -142,7 +142,8 @@ If your app has already started the contact (say, a screen calls your service be
 call opens), pass its credentials to `startChat(credentials:)` or `startVoice(credentials:)`
 instead of a request. The session joins that contact and doesn't call `startChatContact` or
 `startVoiceContact`, like web's `details` and `voiceDetails` given as a value. Credentials belong
-to one contact, so a restart needs new ones.
+to one contact, so a restart needs new ones. For a call through `TouchpointVoiceCall`, pass them
+from its `startContact` (see [Voice](#8-voice)).
 
 `DevelopmentBackend` takes literal Live Sync keys so you can try Live Sync before your backend
 exists. It is compiled into debug builds only.
@@ -418,9 +419,17 @@ TouchpointVoiceMiniRail(call: call)
   Read it from `onStateChange` once the call reaches `.connected`.
 - Your backend's `startVoiceContact` receives the call's `displayName` (your contact centre's name,
   as CallKit shows it) and no attributes. Identify the customer from your own authentication.
-- `TouchpointVoiceCall` always starts its contact through your backend's `startVoiceContact`.
-  `voiceSession.startVoice(credentials:)` joins a call your app has already started, for a host
-  that drives the voice transport itself; CallKit and the audio session are then yours to manage.
+- To start the call's contact yourself, pass `startContact`. It runs when CallKit has activated
+  the audio session, where `startVoiceContact` would, and again on every `start()`, so Retry gets
+  a fresh contact. Fetch new credentials inside it each time:
+
+  ```swift
+  let call = TouchpointVoiceCall(session: voiceSession, transport: voice, displayName: "Example Bank",
+                                 startContact: { session in
+      let reply = try await api.startCall()   // your own StartWebRTCContact call
+      try await session.startVoice(credentials: VoiceContactCredentials(fromBackendReply: reply))
+  })
+  ```
 
 ### 9. Screen share
 

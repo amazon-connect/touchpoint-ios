@@ -15,6 +15,9 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   start a contact your app has already started, the counterpart of web's `details` and
   `voiceDetails` given as a value. Your backend is not called for that start; chat credentials
   are persisted for `resume(contactID:)` and forgotten at the end, as on the request path.
+- `TouchpointVoice`: `TouchpointVoiceCall(…, startContact:)` lets your app start the call's
+  contact itself, for example with `startVoice(credentials:)`. It runs inside the CallKit start
+  and again on every `start()`, so Retry starts a fresh contact. Without it, nothing changes.
 
 ## [0.1.0] - 2026-11-10
 
