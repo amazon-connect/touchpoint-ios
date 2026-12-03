@@ -142,8 +142,9 @@ If your app has already started the contact (say, a screen calls your service be
 call opens), pass its credentials to `startChat(credentials:)` or `startVoice(credentials:)`
 instead of a request. The session joins that contact and doesn't call `startChatContact` or
 `startVoiceContact`, like web's `details` and `voiceDetails` given as a value. Credentials belong
-to one contact, so a restart needs new ones. For a call through `TouchpointVoiceCall`, pass them
-from its `startContact` (see [Voice](#8-voice)).
+to one contact, so a restart needs new ones. Credentials whose `expiresAt` has passed are refused
+with `credentialVendingFailed` before anything connects. For a call through `TouchpointVoiceCall`,
+pass them from its `startContact` (see [Voice](#8-voice)).
 
 `DevelopmentBackend` takes literal Live Sync keys so you can try Live Sync before your backend
 exists. It is compiled into debug builds only.

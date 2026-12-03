@@ -76,6 +76,14 @@ public actor CredentialBroker: LiveSyncCredentialSource {
         return credentials
     }
 
+    /// Chat credentials the host supplied for a contact it started itself: refused if already
+    /// expired, then adopted exactly like vended ones. Only this path is checked, against the
+    /// broker's clock; a backend's reply is fresh by construction.
+    func adoptSuppliedChatContact(_ credentials: ChatContactCredentials) async throws -> ChatContactCredentials {
+        try rejectIfExpired(credentials)
+        return await adoptChatContact(credentials)
+    }
+
     /// The persisted chat credentials for a contact started on this device, if still held.
     public func storedChatCredentials(contactID: String) async -> ChatContactCredentials? {
         guard let data = try? await keychain.get(Self.contactKey(contactID)),
@@ -96,6 +104,20 @@ public actor CredentialBroker: LiveSyncCredentialSource {
     /// call cannot be rejoined, so there is nothing to resume.
     func adoptVoiceContact(_ credentials: VoiceContactCredentials) -> VoiceContactCredentials {
         credentials
+    }
+
+    /// The voice counterpart of `adoptSuppliedChatContact`.
+    func adoptSuppliedVoiceContact(_ credentials: VoiceContactCredentials) throws -> VoiceContactCredentials {
+        try rejectIfExpired(credentials)
+        return adoptVoiceContact(credentials)
+    }
+
+    /// An `expiresAt` that is not after now means the contact can no longer be joined. Thrown as a
+    /// vend failure, which is what it is to the caller, carrying no credential value.
+    private func rejectIfExpired(_ credentials: some ExpiringCredentials) throws {
+        if let expiresAt = credentials.expiresAt, expiresAt <= now() {
+            throw TouchpointError.credentialVendingFailed(underlying: "supplied credentials expired")
+        }
     }
 
     // MARK: Live Sync credentials — cached and coalesced

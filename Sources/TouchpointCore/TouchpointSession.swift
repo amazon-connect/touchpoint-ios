@@ -148,13 +148,15 @@ public final class TouchpointSession {
     /// and forgotten when the contact ends.
     ///
     /// Credentials belong to one contact. Once it has ended they cannot start another, so a
-    /// restart needs fresh ones: pass new credentials, or use ``startChat(_:)``.
+    /// restart needs fresh ones: pass new credentials, or use ``startChat(_:)``. Credentials whose
+    /// `expiresAt` has passed throw `credentialVendingFailed` before anything connects or is
+    /// recorded, and the state stays as it was.
     ///
     /// - Parameter credentials: From your own `StartChatContact` call. `participantToken` may be
     ///   `nil` when your backend makes every Participant Service call through a custom chat client,
     ///   as on the request path.
     public func startChat(credentials: ChatContactCredentials) async throws {
-        try await start(.chat) { await self.broker.adoptChatContact(credentials) }
+        try await start(.chat) { try await self.broker.adoptSuppliedChatContact(credentials) }
     }
 
     /// Start an outbound voice contact through your backend's
@@ -173,12 +175,14 @@ public final class TouchpointSession {
     /// share included, are whatever your own `StartWebRTCContact` call asked for.
     ///
     /// Credentials belong to one contact. A call cannot be rejoined once it has ended, so a restart
-    /// needs fresh ones: pass new credentials, or use ``startVoice(_:)``.
+    /// needs fresh ones: pass new credentials, or use ``startVoice(_:)``. Credentials whose
+    /// `expiresAt` has passed throw `credentialVendingFailed` before anything connects, and the
+    /// state stays as it was.
     ///
     /// - Parameter credentials: From your own `StartWebRTCContact` call; see
     ///   ``VoiceContactCredentials/init(fromBackendReply:contactIDKey:participantIDKey:tokenKey:meetingKey:attendeeKey:)``.
     public func startVoice(credentials: VoiceContactCredentials) async throws {
-        try await start(.voice) { await self.broker.adoptVoiceContact(credentials) }
+        try await start(.voice) { try await self.broker.adoptSuppliedVoiceContact(credentials) }
     }
 
     private func start(_ modality: Modality, vend: () async throws -> any ExpiringCredentials) async throws {

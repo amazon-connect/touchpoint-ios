@@ -18,6 +18,9 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - `TouchpointVoice`: `TouchpointVoiceCall(…, startContact:)` lets your app start the call's
   contact itself, for example with `startVoice(credentials:)`. It runs inside the CallKit start
   and again on every `start()`, so Retry starts a fresh contact. Without it, nothing changes.
+- `TouchpointCore`: `startChat(credentials:)` and `startVoice(credentials:)` refuse credentials
+  whose `expiresAt` has passed with `credentialVendingFailed`, before anything connects or is
+  persisted. The request overloads are unchanged.
 
 ## [0.1.0] - 2026-11-10
 

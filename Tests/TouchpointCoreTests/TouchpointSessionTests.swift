@@ -1584,6 +1584,61 @@ struct StartWithCredentialsTests {
         #expect(await r.backend.chatCalls == 0)
     }
 
+    @Test("Expired supplied chat credentials throw credentialVendingFailed: nothing connects, nothing is persisted, the state stays idle")
+    func expiredChatCredentialsRefused() async throws {
+        let t = StubTransport()
+        let keychain = InMemoryKeychainStore()
+        let r = try await rig(.chat, transport: t, keychain: keychain)
+        defer { r.pump.cancel() }
+        let keychainItems = await keychain.allAccessibility().count
+        let expired = ChatContactCredentials(contactID: "host-expired", participantID: "p", participantToken: "tok", expiresAt: Date().addingTimeInterval(-60))
+        await #expect(throws: TouchpointError.credentialVendingFailed(underlying: "supplied credentials expired")) {
+            try await r.session.startChat(credentials: expired)
+        }
+        #expect(r.session.state == .idle && !r.session.isActive && r.session.contactID == nil)
+        #expect(await t.connectCalls == 0)
+        #expect(await r.backend.chatCalls == 0)
+        #expect(await keychain.allAccessibility().count == keychainItems)
+        #expect(await r.broker.storedChatCredentials(contactID: expired.contactID) == nil)
+        // The refusal leaves the session free for a start with good credentials.
+        try await r.session.startChat(credentials: Self.chat)
+        #expect(await eventually { r.session.state == .connected })
+    }
+
+    @Test("Expired supplied voice credentials throw credentialVendingFailed: nothing connects, the state stays idle")
+    func expiredVoiceCredentialsRefused() async throws {
+        let t = StubTransport()
+        let r = try await rig(.voice, transport: t)
+        defer { r.pump.cancel() }
+        let expired = VoiceContactCredentials(contactID: "host-v-expired", participantID: "p", participantToken: "t",
+                                              meetingJSON: Data("{}".utf8), attendeeJSON: Data("{}".utf8), expiresAt: Date().addingTimeInterval(-1))
+        await #expect(throws: TouchpointError.credentialVendingFailed(underlying: "supplied credentials expired")) {
+            try await r.session.startVoice(credentials: expired)
+        }
+        #expect(r.session.state == .idle && !r.session.isActive && r.session.contactID == nil)
+        #expect(await t.connectCalls == 0)
+        #expect(await r.backend.voiceCalls == 0)
+    }
+
+    @Test("Supplied credentials with a future expiresAt start like ones with none")
+    func futureExpiryStarts() async throws {
+        let chatT = StubTransport()
+        let c = try await rig(.chat, transport: chatT)
+        defer { c.pump.cancel() }
+        let future = ChatContactCredentials(contactID: "host-future", participantID: "p", participantToken: "tok", expiresAt: Date().addingTimeInterval(600))
+        try await c.session.startChat(credentials: future)
+        #expect(await eventually { c.session.state == .connected })
+        #expect(await c.broker.storedChatCredentials(contactID: future.contactID) == future)
+
+        let voiceT = StubTransport()
+        let v = try await rig(.voice, transport: voiceT)
+        defer { v.pump.cancel() }
+        let voiceFuture = VoiceContactCredentials(contactID: "host-v-future", participantID: "p", participantToken: "t",
+                                                  meetingJSON: Data("{}".utf8), attendeeJSON: Data("{}".utf8), expiresAt: Date().addingTimeInterval(600))
+        try await v.session.startVoice(credentials: voiceFuture)
+        #expect(await eventually { v.session.state == .connected })
+    }
+
     @Test("Voice credentials the host supplies connect the call without calling the backend, and end it on the first drop")
     func voiceValueStart() async throws {
         let t = StubTransport()
