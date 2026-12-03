@@ -290,3 +290,31 @@ extension CredentialBrokerTests {
         #expect(stored == c && stored?.participantToken == nil)
     }
 }
+
+extension CredentialBrokerTests {
+    @Test("Chat credentials the host supplies are adopted like vended ones: persisted under the contact id, no backend call")
+    func adoptedChatCredentialsPersist() async throws {
+        let keychain = InMemoryKeychainStore()
+        let backend = ScriptedBackend()
+        let broker = CredentialBroker(backend: backend, keychain: keychain)
+        let supplied = ChatContactCredentials(contactID: "host-c", participantID: "p", participantToken: "tok", expiresAt: nil)
+        #expect(await broker.adoptChatContact(supplied) == supplied)
+        #expect(await backend.chatCalls == 0)
+        let later = CredentialBroker(backend: ScriptedBackend(), keychain: keychain)
+        #expect(await later.storedChatCredentials(contactID: "host-c") == supplied)
+        let classes = await keychain.allAccessibility()
+        #expect(!classes.isEmpty && classes.allSatisfy { $0 == .whenUnlockedThisDeviceOnly })
+        await later.forgetContactCredentials(contactID: "host-c")
+        #expect(await later.storedChatCredentials(contactID: "host-c") == nil)
+    }
+
+    @Test("Custom chat client: supplied credentials with no participant token persist and come back as such")
+    func adoptedTokenlessChatPersists() async throws {
+        let keychain = InMemoryKeychainStore()
+        let broker = CredentialBroker(backend: TokenlessBackend(), keychain: keychain)
+        let supplied = ChatContactCredentials(contactID: "host-tokenless", participantID: "p", participantToken: nil, expiresAt: nil)
+        _ = await broker.adoptChatContact(supplied)
+        let stored = await broker.storedChatCredentials(contactID: supplied.contactID)
+        #expect(stored == supplied && stored?.participantToken == nil)
+    }
+}

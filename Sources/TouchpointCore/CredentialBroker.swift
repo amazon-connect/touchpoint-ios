@@ -8,7 +8,9 @@ import Foundation
 /// - Contact credentials (chat, voice) are **per contact** and are never cached for *starting*:
 ///   each `start` mints a new contact. Chat credentials are **persisted under their contact id**
 ///   so `resume(contactID:)` can reconnect after process death; they are forgotten when the
-///   contact ends (a dead token has no business staying in the Keychain).
+///   contact ends (a dead token has no business staying in the Keychain). Credentials the host
+///   supplies for a contact it started itself are adopted through the same path, so they are
+///   persisted and forgotten exactly like vended ones.
 /// What Live Sync needs from a credential provider: a current key pair, and a way to say the one it
 /// was given no longer works. `CredentialBroker` is the production conformer; a test fake is the other.
 /// Declared in Core so `TouchpointLiveSync` depends on the seam, not the broker's full surface.
@@ -63,8 +65,15 @@ public actor CredentialBroker: LiveSyncCredentialSource {
 
     public func startChatContact(_ request: ChatContactRequest) async throws -> ChatContactCredentials {
         let c = try await vend { try await backend.startChatContact(request) }
-        await persistChat(c)
-        return c
+        return await adoptChatContact(c)
+    }
+
+    /// Takes on chat credentials for a contact, whether the backend just vended them or the host
+    /// started the contact itself: persisted under the contact id for `resume(contactID:)`. The
+    /// one place either start path records a chat contact, so the two cannot drift.
+    func adoptChatContact(_ credentials: ChatContactCredentials) async -> ChatContactCredentials {
+        await persistChat(credentials)
+        return credentials
     }
 
     /// The persisted chat credentials for a contact started on this device, if still held.
@@ -79,7 +88,14 @@ public actor CredentialBroker: LiveSyncCredentialSource {
     }
 
     public func startVoiceContact(_ request: VoiceContactRequest) async throws -> VoiceContactCredentials {
-        try await vend { try await backend.startVoiceContact(request) }
+        let c = try await vend { try await backend.startVoiceContact(request) }
+        return adoptVoiceContact(c)
+    }
+
+    /// The voice counterpart of `adoptChatContact`. Voice credentials are not persisted: a dropped
+    /// call cannot be rejoined, so there is nothing to resume.
+    func adoptVoiceContact(_ credentials: VoiceContactCredentials) -> VoiceContactCredentials {
+        credentials
     }
 
     // MARK: Live Sync credentials — cached and coalesced

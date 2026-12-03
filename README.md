@@ -138,6 +138,12 @@ What the backend must get right:
 - **Use a current AWS SDK.** Older ones, such as some bundled with Lambda runtimes, lack
   `StartWebRTCContact`.
 
+If your app has already started the contact (say, a screen calls your service before the chat or
+call opens), pass its credentials to `startChat(credentials:)` or `startVoice(credentials:)`
+instead of a request. The session joins that contact and doesn't call `startChatContact` or
+`startVoiceContact`, like web's `details` and `voiceDetails` given as a value. Credentials belong
+to one contact, so a restart needs new ones.
+
 `DevelopmentBackend` takes literal Live Sync keys so you can try Live Sync before your backend
 exists. It is compiled into debug builds only.
 
@@ -179,6 +185,17 @@ struct SupportButton: View {
         .touchpointChat(session: session, isPresented: $showChat)
     }
 }
+```
+
+If your app has already started the contact, pass its credentials instead of a request. The
+session joins that contact and doesn't call your backend's `startChatContact`; it keeps the
+credentials for `resume(contactID:)` as before:
+
+```swift
+let c = try await api.startChat(displayName: "Jordan")   // your own call, made earlier
+try await session.startChat(credentials: ChatContactCredentials(
+    contactID: c.contactId, participantID: c.participantId,
+    participantToken: c.participantToken, expiresAt: nil))
 ```
 
 - `.touchpointChat` presents the panel as a sheet. Use `TouchpointChatView` to place it yourself,
@@ -401,6 +418,9 @@ TouchpointVoiceMiniRail(call: call)
   Read it from `onStateChange` once the call reaches `.connected`.
 - Your backend's `startVoiceContact` receives the call's `displayName` (your contact centre's name,
   as CallKit shows it) and no attributes. Identify the customer from your own authentication.
+- `TouchpointVoiceCall` always starts its contact through your backend's `startVoiceContact`.
+  `voiceSession.startVoice(credentials:)` joins a call your app has already started, for a host
+  that drives the voice transport itself; CallKit and the audio session are then yours to manage.
 
 ### 9. Screen share
 

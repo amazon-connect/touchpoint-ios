@@ -132,14 +132,53 @@ public final class TouchpointSession {
     /// reference must not silently lose the dispatch safety gate (review M4).
     public func register(liveSync: any LiveSyncControl) { self.liveSync = liveSync }
 
-    /// Start a chat contact. Throws if a contact is already active.
+    /// Start a chat contact through your backend's ``TouchpointBackend/startChatContact(_:)``.
+    /// Throws if a contact is already active.
     public func startChat(_ request: ChatContactRequest) async throws {
         try await start(.chat) { try await self.broker.startChatContact(request) }
     }
 
-    /// Start an outbound voice contact. Throws if a contact is already active.
+    /// Start a chat on a contact your app has already started: web's `ConnectChatConfig.details`
+    /// given as a value rather than as a function.
+    ///
+    /// The session joins the contact `credentials` describe and creates none, so your backend's
+    /// ``TouchpointBackend/startChatContact(_:)`` is not called. From there it is ``startChat(_:)``:
+    /// the same state transitions and the same errors (it throws if a contact is already active,
+    /// or no chat transport is registered). The credentials are kept for ``resume(contactID:)``
+    /// and forgotten when the contact ends.
+    ///
+    /// Credentials belong to one contact. Once it has ended they cannot start another, so a
+    /// restart needs fresh ones: pass new credentials, or use ``startChat(_:)``.
+    ///
+    /// - Parameter credentials: From your own `StartChatContact` call. `participantToken` may be
+    ///   `nil` when your backend makes every Participant Service call through a custom chat client,
+    ///   as on the request path.
+    public func startChat(credentials: ChatContactCredentials) async throws {
+        try await start(.chat) { await self.broker.adoptChatContact(credentials) }
+    }
+
+    /// Start an outbound voice contact through your backend's
+    /// ``TouchpointBackend/startVoiceContact(_:)``. Throws if a contact is already active.
     public func startVoice(_ request: VoiceContactRequest) async throws {
         try await start(.voice) { try await self.broker.startVoiceContact(request) }
+    }
+
+    /// Start a voice contact your app has already started: web's `voiceDetails` given as a value
+    /// rather than as a function.
+    ///
+    /// The session connects to the call `credentials` describe and creates none, so your backend's
+    /// ``TouchpointBackend/startVoiceContact(_:)`` is not called. From there it is
+    /// ``startVoice(_:)``: the same state transitions and the same errors (it throws if a contact
+    /// is already active, or no voice transport is registered). The call's capabilities, screen
+    /// share included, are whatever your own `StartWebRTCContact` call asked for.
+    ///
+    /// Credentials belong to one contact. A call cannot be rejoined once it has ended, so a restart
+    /// needs fresh ones: pass new credentials, or use ``startVoice(_:)``.
+    ///
+    /// - Parameter credentials: From your own `StartWebRTCContact` call; see
+    ///   ``VoiceContactCredentials/init(fromBackendReply:contactIDKey:participantIDKey:tokenKey:meetingKey:attendeeKey:)``.
+    public func startVoice(credentials: VoiceContactCredentials) async throws {
+        try await start(.voice) { await self.broker.adoptVoiceContact(credentials) }
     }
 
     private func start(_ modality: Modality, vend: () async throws -> any ExpiringCredentials) async throws {
@@ -151,12 +190,13 @@ public final class TouchpointSession {
         guard let transport = transports[modality] else {
             throw TouchpointError.invalidConfiguration("no transport registered for \(modality.rawValue)")
         }
-        // The vend is a backend round trip (1–2 s for StartWebRTCContact). An `end()` that lands in
-        // that window must win locally: the credentials are discarded and nothing connects, so the
-        // customer's end is honoured and no media or socket comes up. The contact the backend
-        // already created is *not* ended — the SDK has no backend call for that — and is left to
-        // Connect's own disconnect timeout. Closing it outright needs an `endContact` on
-        // `TouchpointBackend`; tracked in the phase-7 open items.
+        // The vend is a backend round trip (1–2 s for StartWebRTCContact), or for credentials the
+        // host supplied a short hop to the broker. An `end()` that lands in that window must win
+        // locally: the credentials are discarded and nothing connects, so the customer's end is
+        // honoured and no media or socket comes up. The contact the backend already created is
+        // *not* ended — the SDK has no backend call for that — and is left to Connect's own
+        // disconnect timeout. Closing it outright needs an `endContact` on `TouchpointBackend`;
+        // tracked in the phase-7 open items.
         startGeneration &+= 1
         let generation = startGeneration
         isStarting = true

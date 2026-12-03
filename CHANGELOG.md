@@ -7,6 +7,15 @@ public API; a patch release never does. Each release is a git tag equal to `Touc
 Changes since the last release go under a `## [Unreleased]` heading at the top. How to release is
 in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
+## [Unreleased]
+
+### Added
+
+- `TouchpointCore`: `TouchpointSession.startChat(credentials:)` and `startVoice(credentials:)`
+  start a contact your app has already started, the counterpart of web's `details` and
+  `voiceDetails` given as a value. Your backend is not called for that start; chat credentials
+  are persisted for `resume(contactID:)` and forgotten at the end, as on the request path.
+
 ## [0.1.0] - 2026-11-10
 
 First public release.
