@@ -138,13 +138,13 @@ What the backend must get right:
 - **Use a current AWS SDK.** Older ones, such as some bundled with Lambda runtimes, lack
   `StartWebRTCContact`.
 
-If your app has already started the contact (say, a screen calls your service before the chat or
-call opens), pass its credentials to `startChat(credentials:)` or `startVoice(credentials:)`
-instead of a request. The session joins that contact and doesn't call `startChatContact` or
-`startVoiceContact`, like web's `details` and `voiceDetails` given as a value. Credentials belong
-to one contact, so a restart needs new ones. Credentials whose `expiresAt` has passed are refused
-with `credentialVendingFailed` before anything connects. For a call through `TouchpointVoiceCall`,
-pass them from its `startContact` (see [Voice](#8-voice)).
+If your app starts the contact itself, pass `startChat(credentials:)` or
+`startVoice(credentials:)` its credentials instead of a request: as a value, for a contact it has
+already started, or as a closure the session calls, like web's `details` and `voiceDetails`. The
+session then doesn't call `startChatContact` or `startVoiceContact`. Credentials belong to one
+contact, so a restart needs new ones, and credentials whose `expiresAt` has passed are refused with
+`credentialVendingFailed` before anything connects. For a call through `TouchpointVoiceCall`, start
+it from its `startContact` (see [Voice](#8-voice)).
 
 `DevelopmentBackend` takes literal Live Sync keys so you can try Live Sync before your backend
 exists. It is compiled into debug builds only.
@@ -189,16 +189,28 @@ struct SupportButton: View {
 }
 ```
 
-If your app has already started the contact, pass its credentials instead of a request. The
-session joins that contact and doesn't call your backend's `startChatContact`; it keeps the
-credentials for `resume(contactID:)` as before:
+There are three ways to start the chat: through your backend, or with credentials in either form
+web's `details` takes, a value or a function. The session is `.connecting` from the call until it has a contact, so the panel says
+"Connecting…" while any of them resolves. If one fails, the session goes back to `.idle`, the call
+throws, and the panel shows "Failed to connect. Please try again." with a Start new conversation
+button when you set `onRestart`.
 
 ```swift
-let c = try await api.startChat(displayName: "Jordan")   // your own call, made earlier
-try await session.startChat(credentials: ChatContactCredentials(
-    contactID: c.contactId, participantID: c.participantId,
-    participantToken: c.participantToken, expiresAt: nil))
+// Through your backend's startChatContact:
+try await session.startChat(ChatContactRequest(displayName: "Jordan"))
+
+// With a contact your app has already started:
+try await session.startChat(credentials: credentials)
+
+// With a closure the session calls, without calling your backend:
+try await session.startChat {
+    let c = try await api.startChat(displayName: "Jordan")   // your own call
+    return ChatContactCredentials(contactID: c.contactId, participantID: c.participantId,
+                                  participantToken: c.participantToken, expiresAt: nil)
+}
 ```
+
+Credentials from either of the last two are kept for `resume(contactID:)`, as your backend's are.
 
 - `.touchpointChat` presents the panel as a sheet. Use `TouchpointChatView` to place it yourself,
   or `.touchpointChatWindow(isPresented:mode:panel:)`, with a `TouchpointChatView` as the panel,
@@ -422,7 +434,9 @@ TouchpointVoiceMiniRail(call: call)
   as CallKit shows it) and no attributes. Identify the customer from your own authentication.
 - To start the call's contact yourself, pass `startContact`. It runs when CallKit has activated
   the audio session, where `startVoiceContact` would, and again on every `start()`, so Retry gets
-  a fresh contact. Fetch new credentials inside it each time:
+  a fresh contact. Inside it, start the session with a request, a value or a closure, as for
+  chat; the call shows its connecting state while that resolves, and "Call failed" with Retry if
+  it throws. Fetch new credentials each time:
 
   ```swift
   let call = TouchpointVoiceCall(session: voiceSession, transport: voice, displayName: "Example Bank",

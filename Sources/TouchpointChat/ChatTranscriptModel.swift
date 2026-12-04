@@ -155,7 +155,8 @@ enum TranscriptLayout {
     /// "Conversation has ended" last (`conversation.ts:990-1003`). A connection problem is drawn
     /// after everything else and before that, where Android draws it.
     static func items(rows: [Row], messages: [Message], notices: [TranscriptNotice], isEnded: Bool,
-                      authentication: AuthenticationCard? = nil, connectionProblem: Bool = false) -> [Item] {
+                      authentication: AuthenticationCard? = nil, connectionProblem: Bool = false,
+                      connectFailed: Bool = false) -> [Item] {
         let drawn = Set(rows.map(\.id))
         // Resolve each anchor to a drawn row, walking back through the messages from it.
         var anchorFor: [UUID: UUID?] = [:]
@@ -179,12 +180,15 @@ enum TranscriptLayout {
             items.append(contentsOf: byAnchor[row.id] ?? [])
         }
         if connectionProblem { items.append(.error(id: connectionProblemID, text: TouchpointStrings.connectionLostNotice)) }
+        if connectFailed { items.append(.error(id: connectFailedID, text: TouchpointStrings.connectFailedNotice)) }
         if isEnded { items.append(.notice(id: endedNoticeID, text: TouchpointStrings.endedStatus)) }
         return items
     }
 
     /// The fixed id of the connection-problem row: there is only ever one.
     static let connectionProblemID = UUID(uuidString: "00000000-0000-0000-0000-0000000C0FF1") ?? UUID()
+    /// The fixed id of the failed-start row: one start at a time can fail.
+    static let connectFailedID = UUID(uuidString: "00000000-0000-0000-0000-0000000C0FF2") ?? UUID()
 
     private static func item(for notice: TranscriptNotice) -> Item {
         switch notice.kind {
@@ -248,11 +252,21 @@ final class ChatTranscriptModel {
     /// The customer tapped the connection-problem row away.
     func dismissConnectionProblem() { connectionProblem = false }
 
+    /// The contact could not be started — its credentials did not arrive, or the first connect
+    /// failed — while the panel was saying "Connecting…": web's "Failed to connect" Failure
+    /// response (`conversation.ts` `openChatSession`). Set by a `failed` event that arrives while
+    /// connecting; cleared by the next start, a connection, or the customer dismissing it.
+    private(set) var connectFailed = false
+
+    /// The customer tapped the failed-start row away.
+    func dismissConnectFailed() { connectFailed = false }
+
     /// What the transcript draws: the rows, with the notices between them. See
-    /// ``TranscriptLayout/items(rows:messages:notices:isEnded:authentication:connectionProblem:)``.
+    /// ``TranscriptLayout/items(rows:messages:notices:isEnded:authentication:connectionProblem:connectFailed:)``.
     var items: [TranscriptLayout.Item] {
         TranscriptLayout.items(rows: rows, messages: messages, notices: notices, isEnded: isEnded,
-                               authentication: authenticationCard, connectionProblem: connectionProblem)
+                               authentication: authenticationCard, connectionProblem: connectionProblem,
+                               connectFailed: connectFailed)
     }
 
     /// The sign-in card, when the flow asked for one (web's single authentication notice).
@@ -264,7 +278,7 @@ final class ChatTranscriptModel {
     /// See ``TranscriptLayout/welcome(for:isEnded:hasNotices:)``. A sign-in card is a notice too.
     var welcome: [Message]? {
         TranscriptLayout.welcome(for: messages, isEnded: isEnded,
-                                 hasNotices: !notices.isEmpty || authenticationCard != nil || connectionProblem)
+                                 hasNotices: !notices.isEmpty || authenticationCard != nil || connectionProblem || connectFailed)
     }
 
     /// See ``TranscriptLayout/choices(for:)``. Withdrawn while connecting and once the contact has
@@ -294,12 +308,14 @@ final class ChatTranscriptModel {
     /// nothing while the session is still connecting — web hides the whole block on its
     /// "Connecting…" interim message, and a field that cannot send yet invites a message that
     /// waits — a "Start new conversation" button once the contact has ended, and otherwise the
-    /// choices and the field. Reconnecting keeps the field: that is what the outbox is for.
+    /// choices and the field. Reconnecting keeps the field: that is what the outbox is for. A start
+    /// that failed offers "Start new conversation" too: there is no contact for the field to reach.
     enum Foot: Equatable { case none, startNew, composer }
     var foot: Foot {
         switch state {
         case .connecting: .none
         case .ended: .startNew
+        case .idle where connectFailed: .startNew
         case .idle, .connected, .reconnecting, .suspended: .composer
         }
     }
@@ -412,6 +428,7 @@ final class ChatTranscriptModel {
         // Safe against loss: the view consumes events only after this, so nothing live is dropped.
         notices = []
         connectionProblem = false
+        connectFailed = false
         canLoadEarlier = hasMore
         pagingFailed = false
         initialLoaded = true
@@ -468,6 +485,8 @@ final class ChatTranscriptModel {
             state = s
             // Connected again: the drop is over (Android's `problem && s != Connected`).
             if s == .connected { connectionProblem = false }
+            // A new start, or a connection, supersedes a failed one.
+            if s == .connecting || s == .connected { connectFailed = false }
             // A contact that is over is not waiting for anything.
             switch s {
             case .ended, .idle: setInterim(nil)
@@ -506,6 +525,12 @@ final class ChatTranscriptModel {
             case .typing: setInterim(.typing)
             case .interim(let words): setInterim(.text(words))
             }
+        case .failed:
+            // Only a failure while the panel says "Connecting…" is a failed start; any other is a
+            // momentary problem the host hears about through its own subscription.
+            guard state == .connecting, !connectFailed else { return }
+            connectFailed = true
+            pendingAnnouncements.append(TouchpointStrings.connectFailedNotice)
         default:
             break
         }
@@ -533,6 +558,7 @@ final class ChatTranscriptModel {
         setInterim(nil)
         notices = []
         connectionProblem = false
+        connectFailed = false
         authenticationCard = nil
         escalated = false
         participantSet = ParticipantSet()

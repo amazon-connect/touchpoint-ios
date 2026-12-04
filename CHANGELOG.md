@@ -21,6 +21,18 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - `TouchpointCore`: `startChat(credentials:)` and `startVoice(credentials:)` refuse credentials
   whose `expiresAt` has passed with `credentialVendingFailed`, before anything connects or is
   persisted. The request overloads are unchanged.
+- `TouchpointCore`: `startChat(credentials:)` and `startVoice(credentials:)` also take a closure
+  the session calls for the credentials, web's `details` and `voiceDetails` given as a function.
+  Your backend is not called; the result is checked and kept as a value is.
+- `TouchpointChat`: a start that fails shows "Failed to connect. Please try again." in the
+  transcript, with Start new conversation when you set `onRestart`.
+
+### Changed
+
+- `TouchpointCore`: every start is `.connecting` from the call, while its credentials resolve,
+  not only once they have arrived; `contactID` is `nil` until they do. A start whose credentials
+  fail returns to `.idle` and emits `failed` before it throws; an `end()` in that window returns
+  to `.idle` at once.
 
 ## [0.1.0] - 2026-11-10
 

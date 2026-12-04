@@ -213,7 +213,8 @@ public actor CredentialBroker: LiveSyncCredentialSource {
         do { return try await body() } catch { throw Self.map(error) }
     }
 
-    private static func map(_ error: Error) -> TouchpointError {
+    /// Also applied by the session to errors from a host's credentials closure.
+    static func map(_ error: Error) -> TouchpointError {
         if let e = error as? TouchpointError { return e }
         // Only the type and code are kept: an underlying description could carry a URL with a key in it.
         return .credentialVendingFailed(underlying: "\(type(of: error))(\((error as NSError).code))")

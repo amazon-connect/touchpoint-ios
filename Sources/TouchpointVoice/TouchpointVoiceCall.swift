@@ -111,7 +111,7 @@ public final class TouchpointVoiceCall {
     ///     `StartWebRTCContact`. Default `false`: the call is exactly as it was without it.
     ///   - startContact: how the call's contact starts, for an app that starts it itself. It is
     ///     given this call's `session` and must start the contact on it, typically with
-    ///     ``TouchpointSession/startVoice(credentials:)``. It runs where the default start does,
+    ///     `startVoice(credentials:)`. It runs where the default start does,
     ///     once CallKit has activated the audio session, and again on every later ``start()``, so
     ///     Retry and restart each start a fresh contact: fetch new credentials inside it rather than
     ///     capturing one set. A thrown error fails the call as a vend failure does; throw
@@ -356,10 +356,13 @@ public final class TouchpointVoiceCall {
             } catch {
                 let mapped = error as? TouchpointError ?? .transportFailure("\(type(of: error))")
                 if self.lastEndReason == nil { self.onError?(mapped) }   // the pump already reported a transport failure
-                // Two failure shapes. A transport connect failure arrives *after* `.connecting`, so the
-                // session emits `.contactEnded` and the pump ends the call. A credential-vending failure
-                // happens *before* `.connecting`: nothing is emitted, and without this CallKit would
-                // keep a phantom call ringing and the audio observers would stay installed.
+                // Two failure shapes. A transport connect failure happens once the contact exists, so
+                // the session emits `.contactEnded` and the pump ends the call. A credential-vending
+                // failure (the backend's, or the host's `startContact`) happens before it does: the
+                // session goes back to `.idle` with no `.contactEnded`, and without this CallKit
+                // would keep a phantom call ringing and the audio observers would stay installed.
+                // This runs before the pump sees the session's `.failed`, and ending the call here
+                // clears `activeCall`, so the error is reported once.
                 guard self.activeCall == call, self.lastEndReason == nil else { return }
                 // Both are failures the customer should hear as such ("Call failed", not "Call ended").
                 if case .credentialVendingFailed = mapped { self.lastEndReason = .credentialVendingFailed }

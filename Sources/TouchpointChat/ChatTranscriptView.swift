@@ -475,11 +475,19 @@ struct ChatTranscriptView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier(Self.noticeRowID)
         case .error(let id, let text):
-            // The connection problem is the only error row; tapping it away is Android's dismiss.
-            TranscriptErrorRow(text: text, metrics: metrics,
-                               onDismiss: id == TranscriptLayout.connectionProblemID ? { model.dismissConnectionProblem() } : nil)
+            // The connection problem and the failed start are the error rows that can be tapped
+            // away (Android's dismiss); a notice's own drop row stays.
+            TranscriptErrorRow(text: text, metrics: metrics, onDismiss: dismissAction(forErrorRow: id))
         case .authentication(let card):
             AuthenticationCardView(card: card, metrics: metrics)
+        }
+    }
+
+    private func dismissAction(forErrorRow id: UUID) -> (() -> Void)? {
+        switch id {
+        case TranscriptLayout.connectionProblemID: { model.dismissConnectionProblem() }
+        case TranscriptLayout.connectFailedID: { model.dismissConnectFailed() }
+        default: nil
         }
     }
 

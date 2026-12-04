@@ -1658,3 +1658,159 @@ struct StartWithCredentialsTests {
         #expect(await t.connectCalls == 1)
     }
 }
+
+// MARK: - Connecting while the credentials resolve
+
+/// Holds a credentials closure open until the test releases it.
+@MainActor
+private final class CredentialGate<C: Sendable> {
+    private var waiter: CheckedContinuation<C, Error>?
+    private(set) var calls = 0
+    func next() async throws -> C {
+        calls += 1
+        return try await withCheckedThrowingContinuation { waiter = $0 }
+    }
+    var isWaiting: Bool { waiter != nil }
+    func release(_ value: C) { waiter?.resume(returning: value); waiter = nil }
+    func fail(_ error: Error) { waiter?.resume(throwing: error); waiter = nil }
+}
+
+@Suite("Connecting while the contact's credentials resolve", .serialized)
+@MainActor
+struct ConnectingDuringVendTests {
+    private static let chat = ChatContactCredentials(contactID: "host-chat-c", participantID: "p", participantToken: "tok", expiresAt: nil)
+
+    private func makeRig(_ modality: Modality = .chat, transport: StubTransport, backend: ScriptedBackend = ScriptedBackend(),
+                         keychain: InMemoryKeychainStore = InMemoryKeychainStore()) async throws -> (TouchpointSession, CredentialBroker, EventCollector, Task<Void, Never>) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tp-vendwin-\(UUID().uuidString)")
+        let store = try await ConversationStore(containerURL: dir, keychain: keychain)
+        let broker = CredentialBroker(backend: backend, keychain: keychain)
+        let session = TouchpointSession(broker: broker, store: store, transports: [modality: transport])
+        let collector = EventCollector()
+        let stream = session.events
+        let pump = Task { for await e in stream { await collector.add(e) } }
+        return (session, broker, collector, pump)
+    }
+
+    private func failures(_ c: EventCollector) async -> [TouchpointError] {
+        await c.events.compactMap { if case .failed(let e) = $0 { e } else { nil } }
+    }
+
+    @Test("A request start is connecting while the backend answers, with no contact id yet")
+    func connectingWhileBackendVends() async throws {
+        let t = StubTransport(); let backend = ScriptedBackend(); await backend.setDelay(.milliseconds(200))
+        let (session, _, collector, pump) = try await makeRig(transport: t, backend: backend)
+        defer { pump.cancel() }
+        let starting = Task { try await session.startChat(ChatContactRequest(displayName: "a")) }
+        #expect(await eventually { await backend.chatCalls == 1 })
+        #expect(session.state == .connecting && session.isActive)
+        #expect(session.contactID == nil)
+        #expect(await t.connectCalls == 0)
+        try await starting.value
+        #expect(await eventually { session.state == .connected })
+        #expect((await collector.states()).prefix(2) == [.connecting, .connected], "one .connecting, before the vend")
+    }
+
+    @Test("A credentials closure runs while connecting, is used instead of the backend, and is persisted for resume")
+    func closureStart() async throws {
+        let t = StubTransport(); let backend = ScriptedBackend()
+        let (session, broker, _, pump) = try await makeRig(transport: t, backend: backend)
+        defer { pump.cancel() }
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        #expect(session.state == .connecting)
+        gate.release(Self.chat)
+        try await starting.value
+        #expect(await eventually { session.state == .connected })
+        #expect(session.contactID == Self.chat.contactID)
+        #expect(gate.calls == 1)
+        #expect(await backend.chatCalls == 0)
+        #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == Self.chat)
+    }
+
+    @Test("A closure that throws returns the session to idle, emits failed and rethrows a mapped error; nothing connects")
+    func closureFailure() async throws {
+        let t = StubTransport()
+        let (session, _, collector, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        gate.fail(URLError(.notConnectedToInternet))
+        await #expect(throws: TouchpointError.credentialVendingFailed(underlying: "URLError(-1009)")) { try await starting.value }
+        #expect(session.state == .idle && !session.isActive && session.contactID == nil)
+        #expect(await t.connectCalls == 0)
+        #expect(await eventually { await collector.states() == [.connecting, .idle] })
+        #expect(await failures(collector) == [.credentialVendingFailed(underlying: "URLError(-1009)")])
+    }
+
+    @Test("A backend that fails the vend returns the session to idle with a failed event, not an ended contact")
+    func backendFailure() async throws {
+        let t = StubTransport(); let backend = ScriptedBackend(); await backend.setFailNext(true)
+        let (session, _, collector, pump) = try await makeRig(transport: t, backend: backend)
+        defer { pump.cancel() }
+        await #expect(throws: TouchpointError.self) { try await session.startChat(ChatContactRequest(displayName: "a")) }
+        #expect(session.state == .idle)
+        #expect(await eventually { await collector.states() == [.connecting, .idle] })
+        #expect(await eventually { await failures(collector).count == 1 })
+        #expect(!(await collector.events).contains { if case .contactEnded = $0 { true } else { false } })
+        // The session is free again.
+        try await session.startChat(ChatContactRequest(displayName: "a"))
+        #expect(await eventually { session.state == .connected })
+    }
+
+    @Test("Expired credentials from a closure are refused: idle, failed, nothing persisted")
+    func closureExpired() async throws {
+        let t = StubTransport(); let keychain = InMemoryKeychainStore()
+        let (session, broker, collector, pump) = try await makeRig(transport: t, keychain: keychain)
+        defer { pump.cancel() }
+        let expired = ChatContactCredentials(contactID: "host-c-old", participantID: "p", participantToken: "t", expiresAt: Date().addingTimeInterval(-5))
+        await #expect(throws: TouchpointError.credentialVendingFailed(underlying: "supplied credentials expired")) {
+            try await session.startChat { expired }
+        }
+        #expect(session.state == .idle)
+        #expect(await t.connectCalls == 0)
+        #expect(await broker.storedChatCredentials(contactID: expired.contactID) == nil)
+        #expect(await eventually { await failures(collector).count == 1 })
+    }
+
+    @Test("end() while the closure runs wins at once: idle, no failure reported, the late result is discarded, and a new start works")
+    func endDuringClosure() async throws {
+        let t = StubTransport()
+        let (session, _, collector, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        await session.end()
+        #expect(session.state == .idle, "idle now, not when the closure returns")
+        await #expect(throws: TouchpointError.self) { try await session.startChat(credentials: Self.chat) }   // still starting
+        gate.release(Self.chat)
+        await #expect(throws: TouchpointError.self) { try await starting.value }
+        #expect(await t.connectCalls == 0)
+        #expect(session.state == .idle && session.contactID == nil)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(await failures(collector).isEmpty, "the customer's end is not a failure")
+        try await session.startChat(credentials: Self.chat)
+        #expect(await eventually { session.state == .connected })
+    }
+
+    @Test("Voice: a credentials closure runs while connecting and the backend is never called")
+    func voiceClosure() async throws {
+        let t = StubTransport(); let backend = ScriptedBackend()
+        let (session, _, _, pump) = try await makeRig(.voice, transport: t, backend: backend)
+        defer { pump.cancel() }
+        let voice = VoiceContactCredentials(contactID: "host-v-c", participantID: "p", participantToken: "t",
+                                            meetingJSON: Data("{}".utf8), attendeeJSON: Data("{}".utf8), expiresAt: nil)
+        let gate = CredentialGate<VoiceContactCredentials>()
+        let starting = Task { try await session.startVoice { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        #expect(session.state == .connecting)
+        gate.release(voice)
+        try await starting.value
+        #expect(await eventually { session.state == .connected })
+        #expect(await backend.voiceCalls == 0)
+        #expect(await t.connectedWith.compactMap { $0 as? VoiceContactCredentials } == [voice])
+    }
+}
