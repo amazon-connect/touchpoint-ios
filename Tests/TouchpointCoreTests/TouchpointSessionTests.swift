@@ -1796,6 +1796,70 @@ struct ConnectingDuringVendTests {
         #expect(await eventually { session.state == .connected })
     }
 
+    private func failedDeliveries(_ c: EventCollector) async -> [UUID] {
+        await c.events.compactMap { if case .deliveryStateChanged(let u) = $0, u.state == .failed { u.clientMessageID } else { nil } }
+    }
+
+    @Test("Messages sent while the credentials resolve echo at once, then go out in order once connected and are acknowledged")
+    func sendDuringVendIsDelivered() async throws {
+        let t = StubTransport(); await t.setAutoAck(true)
+        let (session, _, collector, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        let first = try await session.send("one")
+        let second = try await session.sendChoice(InteractiveChoice(id: "c2", text: "two"))
+        #expect(await eventually {
+            await collector.events.contains { if case .messageReceived(let m) = $0 { m.clientMessageID == first && m.deliveryState == .sending } else { false } }
+        }, "the echo shows while connecting")
+        #expect(await t.sent.isEmpty)
+        gate.release(Self.chat)
+        try await starting.value
+        #expect(await eventually { await t.sent.map(\.body) == ["one", "two"] }, "composition order")
+        #expect(await eventually {
+            let rows = (try? await session.transcript()) ?? []
+            return [first, second].allSatisfy { id in rows.first { $0.clientMessageID == id }?.deliveryState == .sent }
+        })
+        #expect(await failedDeliveries(collector).isEmpty)
+    }
+
+    @Test("Messages sent while the credentials resolve fail when the start fails, and nothing is sent")
+    func sendDuringVendFailsWithStart() async throws {
+        let t = StubTransport()
+        let (session, _, collector, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        let id = try await session.send("hello?")
+        gate.fail(URLError(.timedOut))
+        await #expect(throws: TouchpointError.self) { try await starting.value }
+        #expect(await eventually { await failedDeliveries(collector) == [id] })
+        #expect(await t.sent.isEmpty)
+        #expect(session.state == .idle)
+        await #expect(throws: TouchpointError.self) { try await session.send("after") }   // no contact and no start
+    }
+
+    @Test("end() while the credentials resolve fails the messages sent meanwhile at once, as it fails a live outbox")
+    func sendDuringVendFailsOnEnd() async throws {
+        let t = StubTransport()
+        let (session, _, collector, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        let id = try await session.send("never mind")
+        await session.end()
+        #expect(await eventually { await failedDeliveries(collector) == [id] })
+        gate.release(Self.chat)
+        await #expect(throws: TouchpointError.self) { try await starting.value }
+        #expect(await t.sent.isEmpty)
+        #expect(await t.connectCalls == 0)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(await failedDeliveries(collector) == [id], "failed once")
+    }
+
     @Test("Voice: a credentials closure runs while connecting and the backend is never called")
     func voiceClosure() async throws {
         let t = StubTransport(); let backend = ScriptedBackend()

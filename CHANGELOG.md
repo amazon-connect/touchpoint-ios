@@ -33,6 +33,10 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   not only once they have arrived; `contactID` is `nil` until they do. A start whose credentials
   fail returns to `.idle` and emits `failed` before it throws; an `end()` in that window returns
   to `.idle` at once.
+- `TouchpointCore`: a message sent in that window (text, choice, slot or view response) is
+  accepted, as web queues it, rather than refused for having no contact: its echo shows at once,
+  and it goes out through the outbox once connected, or becomes `failed` if the start fails or is
+  ended.
 
 ## [0.1.0] - 2026-11-10
 

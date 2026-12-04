@@ -266,6 +266,7 @@ public final class TouchpointSession {
         state = .connecting
         let credentials: any ExpiringCredentials
         let id: String
+        var recorded: [UUID] = []        // held messages already written under the new contact
         do {
             credentials = try await vend()
             guard generation == startGeneration else {
@@ -277,7 +278,23 @@ public final class TouchpointSession {
             guard generation == startGeneration else {
                 throw TouchpointError.invalidConfiguration("start was cancelled by end() while the conversation was being recorded")
             }
+            // Messages sent while connecting go into the outbox now, in the order they were sent,
+            // before `contactID` is published: a send landing during these writes is still held,
+            // so nothing overtakes them. The flush on `.connected` sends them.
+            while let message = heldMessages.first {
+                try await store.append(contactID: id, message: message)
+                heldMessages.removeFirst()
+                recorded.append(message.clientMessageID)
+                guard generation == startGeneration else {
+                    throw TouchpointError.invalidConfiguration("start was cancelled by end() while the conversation was being recorded")
+                }
+            }
         } catch {
+            // Whatever was sent while connecting has no contact to go to. Rows already recorded are
+            // marked in the store too, so a reload does not show them as still sending.
+            for clientID in recorded { _ = try? await store.updateDeliveryState(clientMessageID: clientID, to: .failed) }
+            failDeliveries(recorded)
+            failHeldMessages()
             // A start that `end()` cancelled is already `.idle` and is not a failure to report.
             if generation == startGeneration {
                 emit(.failed((error as? TouchpointError) ?? .persistenceFailure("start: \(type(of: error))")))
@@ -328,6 +345,7 @@ public final class TouchpointSession {
             // Nothing to tear down yet; cancel the start in flight. Its vend result is discarded,
             // and the session is idle again now rather than when the vend returns.
             startGeneration &+= 1
+            failHeldMessages()           // as an end fails the outbox of a live contact
             state = .idle
             return
         }
@@ -407,10 +425,14 @@ public final class TouchpointSession {
     /// Queue a message: persist as `.sending` (the optimistic echo), then flush the outbox. Returns
     /// the client id — the idempotency key. Offline, the message simply waits; the next
     /// `.connected` flushes it. At-least-once with client-side deduplication.
+    ///
+    /// Also accepted while a start is still resolving its credentials, as web's `sendChatMessage`
+    /// waits for the connection: the echo shows at once, and the message joins the new contact's
+    /// outbox ahead of anything sent later. If the start fails or ``end()`` cancels it, the message
+    /// becomes `failed`. The same holds for the other sends. Throws with no contact and no start.
     public func send(_ body: String) async throws -> UUID {
-        guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
         let message = StoredMessage(clientMessageID: UUID(), body: body, direction: .outbound, participantRole: .customer, deliveryState: .sending)
-        return try await enqueue(message, contactID: contactID)
+        return try await queue(message)
     }
 
     /// Tell the agent the customer is typing — what a composer calls as the draft changes. Web's
@@ -488,14 +510,14 @@ public final class TouchpointSession {
     /// is sent as the choice's text instead.
     @discardableResult
     public func sendChoice(_ choice: InteractiveChoice) async throws -> UUID {
-        guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
+        guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
         // Past Connect's limit for an interactive response, the choice goes as its words, as
         // Android sends it (CV-6): the conversation continues rather than the send failing. Web
         // drops it silently.
         let response = try? InteractiveContent.choiceResponse(choice)
         let message = StoredMessage(clientMessageID: UUID(), body: choice.text, direction: .outbound, participantRole: .customer,
                                     deliveryState: .sending, interactiveJSON: try response.map { try JSONEncoder().encode($0) })
-        return try await enqueue(message, contactID: contactID)
+        return try await queue(message)
     }
 
     /// Fill a slot from a modality: a carousel card tapped, a date picked. Web's `sendSlots`
@@ -505,11 +527,11 @@ public final class TouchpointSession {
     /// outbox as any send, so a pick made offline goes out on reconnect.
     @discardableResult
     public func sendSlot(id: String, value: String) async throws -> UUID {
-        guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
+        guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
         let response = try InteractiveContent.slotResponse(id: id, value: value)
         let message = StoredMessage(clientMessageID: UUID(), body: "", direction: .outbound, participantRole: .customer,
                                     deliveryState: .sending, interactiveJSON: try JSONEncoder().encode(response))
-        return try await enqueue(message, contactID: contactID)
+        return try await queue(message)
     }
 
     /// Resolve a Connect View reference (its `viewToken`) into its definition, for the guide
@@ -528,11 +550,42 @@ public final class TouchpointSession {
     /// object. Throws `invalidConfiguration` with no active contact, or past Connect's size limit.
     @discardableResult
     public func sendViewResponse(viewName: String?, action: String, data: Data) async throws -> UUID {
-        guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
+        guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
         let response = try InteractiveContent.viewResponse(viewName: viewName, action: action, dataJSON: data)
         let message = StoredMessage(clientMessageID: UUID(), body: "", direction: .outbound, participantRole: .customer,
                                     deliveryState: .sending, interactiveJSON: try JSONEncoder().encode(response))
-        return try await enqueue(message, contactID: contactID)
+        return try await queue(message)
+    }
+
+    /// A contact to send on, or one being started: web's `sendChatMessage` waits on
+    /// `connectionReady`, so a message sent while "Connecting…" is the customer's message all the same.
+    private var canQueue: Bool { (contactID != nil && transport != nil) || isVending }
+
+    /// The start is waiting for its credentials or recording its contact: `.connecting`, no
+    /// `contactID` yet, and not cancelled by `end()` (which puts the session back to `.idle`).
+    private var isVending: Bool { isStarting && contactID == nil && state == .connecting }
+
+    /// Into the outbox of the live contact, or — while the contact's credentials are still
+    /// resolving — held in memory with its optimistic echo shown, then written to that outbox once
+    /// the contact is recorded, ahead of anything sent after. Held messages fail if the start does,
+    /// or if `end()` cancels it, as an end fails a live contact's outbox.
+    private func queue(_ message: StoredMessage) async throws -> UUID {
+        if let contactID, transport != nil { return try await enqueue(message, contactID: contactID) }
+        guard isVending else { throw TouchpointError.invalidConfiguration("no active contact") }
+        heldMessages.append(message)
+        emit(.messageReceived(Message(message)))
+        return message.clientMessageID
+    }
+
+    /// Fail everything sent while connecting that has not reached the store.
+    private func failHeldMessages() {
+        let held = heldMessages.map(\.clientMessageID)
+        heldMessages.removeAll()
+        failDeliveries(held)
+    }
+
+    private func failDeliveries(_ clientIDs: [UUID]) {
+        for id in clientIDs { emit(.deliveryStateChanged(DeliveryUpdate(clientMessageID: id, state: .failed))) }
     }
 
     private func enqueue(_ message: StoredMessage, contactID: String) async throws -> UUID {
@@ -694,10 +747,10 @@ public final class TouchpointSession {
         // A failed choice is retried as a choice: its row still carries the response it was sent with.
         if failed.direction == .outbound, let response = failed.interactive,
            response.templateType == InteractiveContent.touchpointModalityTemplateType {
-            guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
+            guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
             let message = StoredMessage(clientMessageID: UUID(), body: failed.body, direction: .outbound, participantRole: .customer,
                                         deliveryState: .sending, interactiveJSON: try JSONEncoder().encode(response))
-            return try await enqueue(message, contactID: contactID)
+            return try await queue(message)
         }
         return try await send(failed.body)
     }
@@ -809,6 +862,8 @@ public final class TouchpointSession {
     /// Bumped by every `start` and by an `end()` that arrives during one's vend (see `start`).
     private var startGeneration: UInt = 0
     private var isStarting = false
+    /// Messages sent while the starting contact's credentials resolve; see `queue(_:)`.
+    private var heldMessages: [StoredMessage] = []
 
     private var isTerminal: Bool { if case .ended = state { true } else { false } }
 
