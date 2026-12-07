@@ -1708,7 +1708,8 @@ struct ConnectingDuringVendTests {
         #expect(await t.connectCalls == 0)
         try await starting.value
         #expect(await eventually { session.state == .connected })
-        #expect((await collector.states()).prefix(2) == [.connecting, .connected], "one .connecting, before the vend")
+        // The collector hears events asynchronously: wait for it to catch up with the session.
+        #expect(await eventually { Array(await collector.states().prefix(2)) == [.connecting, .connected] }, "one .connecting, before the vend")
     }
 
     @Test("A credentials closure runs while connecting, is used instead of the backend, and is persisted for resume")
@@ -1738,11 +1739,15 @@ struct ConnectingDuringVendTests {
         let starting = Task { try await session.startChat { try await gate.next() } }
         #expect(await eventually { gate.isWaiting })
         gate.fail(URLError(.notConnectedToInternet))
-        await #expect(throws: TouchpointError.credentialVendingFailed(underlying: "URLError(-1009)")) { try await starting.value }
+        // Through a continuation the error can arrive bridged to NSError, so match the code, not the type name.
+        let isOffline: (TouchpointError) -> Bool = { if case .credentialVendingFailed(let u) = $0 { u.hasSuffix("(-1009)") } else { false } }
+        let thrown = await #expect(throws: TouchpointError.self) { try await starting.value }
+        #expect(thrown.map(isOffline) == true)
         #expect(session.state == .idle && !session.isActive && session.contactID == nil)
         #expect(await t.connectCalls == 0)
         #expect(await eventually { await collector.states() == [.connecting, .idle] })
-        #expect(await failures(collector) == [.credentialVendingFailed(underlying: "URLError(-1009)")])
+        let failed = await failures(collector)
+        #expect(failed.count == 1 && failed.allSatisfy(isOffline))
     }
 
     @Test("A backend that fails the vend returns the session to idle with a failed event, not an ended contact")
