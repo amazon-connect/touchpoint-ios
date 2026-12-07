@@ -53,7 +53,8 @@ struct Rig {
     static let willResignActive = Notification.Name("test.willResignActive")
 
     static func make(permission: PermissionStatus = .granted, policy: PermissionPolicy = .never, backend: (any TouchpointBackend)? = nil,
-                     allowsScreenShare: Bool = false) async throws -> Rig {
+                     allowsScreenShare: Bool = false,
+                     startContact: (@MainActor (TouchpointSession) async throws -> Void)? = nil) async throws -> Rig {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tp-vc-\(UUID().uuidString)")
         let store = try await ConversationStore(containerURL: dir, keychain: InMemoryKeychainStore())
         let meeting = FakeMeetingSession()
@@ -65,7 +66,7 @@ struct Rig {
         let call = TouchpointVoiceCall(session: session, transport: transport, provider: sys, controller: sys, audioSession: audio,
                                        permissions: ScriptedMic(permission), permissionPolicy: policy,
                                        backgroundModes: ["audio"], displayName: "Acme Bank",
-                                       allowsScreenShare: allowsScreenShare,
+                                       allowsScreenShare: allowsScreenShare, startContact: startContact,
                                        notificationCenter: notifications, backgroundNotification: didEnterBackground,
                                        announce: { announced.value.append($0) })
         call.onStateChange = { states.value.append($0) }
@@ -354,5 +355,62 @@ struct VoiceCallTests {
         #expect(rig.audio.observing)
         _ = await rig.sys.performEnd(id)
         #expect(await eventuallyOnMain { !rig.audio.observing })
+    }
+}
+
+// MARK: - The host starts the contact
+
+@Suite("TouchpointVoiceCall: a host-supplied startContact", .serialized)
+@MainActor
+struct VoiceCallStartContactTests {
+    @Test("startContact runs inside the CallKit-approved start instead of the backend, and the call connects on its credentials")
+    func hostStartsTheContact() async throws {
+        let backend = VoiceStubBackend()
+        let runs = Capture<Int>(0)
+        let rig = try await Rig.make(backend: backend, startContact: { session in
+            runs.value += 1
+            try await session.startVoice(credentials: VoiceFixtures.credentials())
+        })
+        try await rig.call.start()
+        #expect(runs.value == 0, "nothing starts before the system performs the start and activates audio")
+        _ = try await rig.systemStarts()
+        #expect(runs.value == 1)
+        #expect(await backend.voiceStarts == 0, "the host's credentials were used; the backend was not asked")
+        rig.meeting.started()
+        #expect(await eventuallyOnMain { rig.call.state == .connected })
+        #expect(rig.session.contactID == VoiceFixtures.credentials().contactID)
+    }
+
+    @Test("A startContact that throws fails the call like a vend failure; the next start() (Retry) runs it again")
+    func retryRunsStartContactAgain() async throws {
+        let backend = VoiceStubBackend()
+        let runs = Capture<Int>(0)
+        let rig = try await Rig.make(backend: backend, startContact: { session in
+            runs.value += 1
+            if runs.value == 1 { throw TouchpointError.credentialVendingFailed(underlying: "host fetch failed") }
+            try await session.startVoice(credentials: VoiceFixtures.credentials())
+        })
+        try await rig.call.start()
+        let id = try #require(rig.call.callID)
+        #expect(await rig.sys.performStart(id)); await rig.sys.activateAudio()
+        #expect(await eventuallyOnMain { rig.call.state == .ended(.credentialVendingFailed) })
+        #expect(rig.sys.reported.last == .ended(id, .failed), "CallKit is told; no phantom call")
+        #expect(rig.meeting.started.isEmpty)
+
+        try await rig.call.start()                                    // Retry
+        _ = try await rig.systemStarts()
+        #expect(runs.value == 2, "a function, not a stored value: each start fetches afresh")
+        #expect(await backend.voiceStarts == 0)
+        rig.meeting.started()
+        #expect(await eventuallyOnMain { rig.call.state == .connected })
+    }
+
+    @Test("Without startContact the call starts through the backend, as before")
+    func defaultStartUsesBackend() async throws {
+        let backend = VoiceStubBackend()
+        let rig = try await Rig.make(backend: backend)
+        try await rig.call.start()
+        _ = try await rig.systemStarts()
+        #expect(await backend.voiceStarts == 1)
     }
 }

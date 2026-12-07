@@ -40,6 +40,7 @@ package enum TouchpointStrings {
     package static var agentJoinedNotice: String { key("touchpoint.notice.agentJoined") }
     package static var agentLeftNotice: String { key("touchpoint.notice.agentLeft") }
     package static var connectionLostNotice: String { key("touchpoint.notice.connectionLost") }
+    package static var connectFailedNotice: String { key("touchpoint.notice.connectFailed") }
     package static var dismissHint: String { key("touchpoint.problem.dismiss") }
     package static var supervisorSenderLabel: String { key("touchpoint.sender.supervisor") }
     package static var sendFailedAnnouncement: String { key("touchpoint.composer.sendFailed") }

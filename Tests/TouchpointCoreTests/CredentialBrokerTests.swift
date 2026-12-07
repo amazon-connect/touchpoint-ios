@@ -290,3 +290,53 @@ extension CredentialBrokerTests {
         #expect(stored == c && stored?.participantToken == nil)
     }
 }
+
+extension CredentialBrokerTests {
+    @Test("Chat credentials the host supplies are adopted like vended ones: persisted under the contact id, no backend call")
+    func adoptedChatCredentialsPersist() async throws {
+        let keychain = InMemoryKeychainStore()
+        let backend = ScriptedBackend()
+        let broker = CredentialBroker(backend: backend, keychain: keychain)
+        let supplied = ChatContactCredentials(contactID: "host-c", participantID: "p", participantToken: "tok", expiresAt: nil)
+        #expect(await broker.adoptChatContact(supplied) == supplied)
+        #expect(await backend.chatCalls == 0)
+        let later = CredentialBroker(backend: ScriptedBackend(), keychain: keychain)
+        #expect(await later.storedChatCredentials(contactID: "host-c") == supplied)
+        let classes = await keychain.allAccessibility()
+        #expect(!classes.isEmpty && classes.allSatisfy { $0 == .whenUnlockedThisDeviceOnly })
+        await later.forgetContactCredentials(contactID: "host-c")
+        #expect(await later.storedChatCredentials(contactID: "host-c") == nil)
+    }
+
+    @Test("Custom chat client: supplied credentials with no participant token persist and come back as such")
+    func adoptedTokenlessChatPersists() async throws {
+        let keychain = InMemoryKeychainStore()
+        let broker = CredentialBroker(backend: TokenlessBackend(), keychain: keychain)
+        let supplied = ChatContactCredentials(contactID: "host-tokenless", participantID: "p", participantToken: nil, expiresAt: nil)
+        _ = await broker.adoptChatContact(supplied)
+        let stored = await broker.storedChatCredentials(contactID: supplied.contactID)
+        #expect(stored == supplied && stored?.participantToken == nil)
+    }
+}
+
+extension CredentialBrokerTests {
+    @Test("Supplied credentials are refused once expiresAt is not after the broker's clock; vended ones are never checked")
+    func suppliedExpiryBoundary() async throws {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let keychain = InMemoryKeychainStore()
+        let broker = CredentialBroker(backend: ScriptedBackend(), keychain: keychain, now: { t0 })
+        let atNow = ChatContactCredentials(contactID: "at-now", participantID: "p", participantToken: "t", expiresAt: t0)
+        await #expect(throws: TouchpointError.credentialVendingFailed(underlying: "supplied credentials expired")) {
+            _ = try await broker.adoptSuppliedChatContact(atNow)
+        }
+        #expect(await broker.storedChatCredentials(contactID: "at-now") == nil, "a refused credential is not persisted")
+        let later = ChatContactCredentials(contactID: "later", participantID: "p", participantToken: "t", expiresAt: t0.addingTimeInterval(1))
+        #expect(try await broker.adoptSuppliedChatContact(later) == later)
+        let voiceAtNow = VoiceContactCredentials(contactID: "v", participantID: "p", participantToken: "t", meetingJSON: Data(), attendeeJSON: Data(), expiresAt: t0)
+        await #expect(throws: TouchpointError.self) { _ = try await broker.adoptSuppliedVoiceContact(voiceAtNow) }
+        // The request path is unchanged: a backend reply that has already expired is not refused.
+        let backend = ScriptedBackend(); await backend.setLifetime(-60)
+        let vending = CredentialBroker(backend: backend, keychain: InMemoryKeychainStore())
+        _ = try await vending.startChatContact(ChatContactRequest(displayName: "a"))
+    }
+}

@@ -400,3 +400,46 @@ struct ChatTranscriptModelTests {
         #expect(model.pendingAnnouncement == nil)
     }
 }
+
+// MARK: - A start that fails while connecting
+
+extension ChatTranscriptModelTests {
+    @Test("A failure while connecting shows web's Failed to connect row, announces it, and offers a new conversation")
+    func failedStartShowsRow() {
+        let model = ChatTranscriptModel()
+        model.setInitial([])
+        model.ingest(.stateChanged(.connecting))
+        #expect(model.interim == TouchpointStrings.connectingStatus)
+        model.ingest(.failed(.credentialVendingFailed(underlying: "URLError(-1009)")))
+        model.ingest(.stateChanged(.idle))
+        #expect(model.items.last == TranscriptLayout.Item.error(id: TranscriptLayout.connectFailedID, text: TouchpointStrings.connectFailedNotice))
+        #expect(model.interim == nil)
+        #expect(model.foot == .startNew)
+        #expect(model.welcome == nil, "the failure is drawn in the transcript, not under a welcome screen")
+        #expect(model.pendingAnnouncement == TouchpointStrings.connectFailedNotice)
+        // The next start supersedes it.
+        model.ingest(.stateChanged(.connecting))
+        #expect(!model.items.contains { if case .error(let id, _) = $0 { id == TranscriptLayout.connectFailedID } else { false } })
+        #expect(model.foot == .none)
+    }
+
+    @Test("A failure on a connected contact is not a failed start, and the row can be dismissed")
+    func failedStartOnlyWhileConnecting() {
+        let model = ChatTranscriptModel()
+        model.setInitial([])
+        model.ingest(.stateChanged(.connecting))
+        model.ingest(.stateChanged(.connected))
+        model.ingest(.failed(.transportFailure("send refused")))
+        #expect(!model.connectFailed)
+        #expect(model.foot == .composer)
+
+        model.ingest(.stateChanged(.ended(.customerEnded)))
+        model.ingest(.stateChanged(.connecting))
+        model.ingest(.failed(.credentialVendingFailed(underlying: "x")))
+        model.ingest(.stateChanged(.idle))
+        #expect(model.connectFailed)
+        model.dismissConnectFailed()
+        #expect(!model.connectFailed)
+        #expect(model.foot == .composer)
+    }
+}

@@ -2641,6 +2641,18 @@
         }
       }
     },
+    "touchpoint.notice.connectFailed": {
+      "comment": "Error shown in the transcript when a chat could not be started (its credentials did not arrive). Web appends Failed to connect (conversation.ts openChatSession); the SDK omits the error text, which can carry internals.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to connect. Please try again."
+          }
+        }
+      }
+    },
     "touchpoint.notice.connectionLost": {
       "comment": "Error shown in the transcript when the connection drops. Web: conversation.ts copy.connectionLost.",
       "extractionState": "manual",
