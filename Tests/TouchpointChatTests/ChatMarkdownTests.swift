@@ -200,6 +200,91 @@ struct ChatMarkdownTests {
         #expect(intent(of: "kept", in: text)?.contains(.stronglyEmphasized) != true)
     }
 
+    // Foundation hands back tags that touch each other as one HTML run, so each test below puts
+    // two or more tags side by side.
+
+    @Test("Adjacent <br> tags each break the line")
+    func adjacentLineBreaks() {
+        #expect(plain(ChatMarkdown.parse("x<br><br>y")) == ["p:x\n\ny"])
+        #expect(plain(ChatMarkdown.parse("x<br/><br/>y")) == ["p:x\n\ny"])
+        #expect(plain(ChatMarkdown.parse("x<BR /><br>y")) == ["p:x\n\ny"])
+    }
+
+    @Test("A styled span after two breaks keeps the breaks and its text, without the style")
+    func breaksBeforeStyledSpan() throws {
+        let text = try #require(paragraph("Hi<br><br><span style='color: red; font-weight: 700;'>there</span> you"))
+        #expect(String(text.characters) == "Hi\n\nthere you")
+        #expect(intent(of: "there", in: text)?.contains(.stronglyEmphasized) != true)
+    }
+
+    @Test("Adjacent <br> tags break the line in a heading, a list item and a table cell")
+    func adjacentLineBreaksInBlocks() {
+        #expect(plain(ChatMarkdown.parse("# a<br><br>b")) == ["h1:a\n\nb"])
+        #expect(plain(ChatMarkdown.parse("- a<br><br>b")) == ["ul:1=a\n\nb"])
+        #expect(plain(ChatMarkdown.parse("|h|\n|-|\n|a<br><br>b|")) == ["table(header:true):h/a\n\nb"])
+    }
+
+    @Test("Adjacent formatting tags each apply")
+    func adjacentFormatting() throws {
+        let nested = try #require(paragraph("a<b><i>x</i></b>z"))
+        #expect(String(nested.characters) == "axz")
+        #expect(intent(of: "x", in: nested)?.contains(.stronglyEmphasized) == true)
+        #expect(intent(of: "x", in: nested)?.contains(.emphasized) == true)
+        #expect(intent(of: "z", in: nested) == nil)
+        let source = #"a<a href="https://example.com"><b>t</b></a>b"#
+        let linked = try #require(paragraph(source))
+        #expect(links(source) == ["https://example.com"])
+        #expect(intent(of: "t", in: linked)?.contains(.stronglyEmphasized) == true)
+    }
+
+    @Test("A script touching another tag is dropped with its content, and the text after it stays")
+    func adjacentScript() throws {
+        #expect(plain(ChatMarkdown.parse("a<img src=x onerror=alert(1)><script>alert(1)</script>b")) == ["p:ab"])
+        let after = try #require(paragraph("a<script>x</script><b>y</b> z"))
+        #expect(String(after.characters) == "ay z")
+        #expect(intent(of: "y", in: after)?.contains(.stronglyEmphasized) == true)
+    }
+
+    @Test("Comments, CDATA and declarations hide what is inside them, not the tags beside them")
+    func commentsBesideTags() throws {
+        #expect(plain(ChatMarkdown.parse("a<!-- c --><br>b")) == ["p:a\nb"])
+        #expect(plain(ChatMarkdown.parse("a<br><!-- c -->b")) == ["p:a\nb"])
+        for source in ["a<!-- x > <script> --><b>c</b>d", "a<!-- x\ny <script> --><b>c</b>d", "a<![CDATA[ > <script> ]]><b>c</b>d",
+                       "a<? <script> ?><b>c</b>d", "a<!X <script><b>c</b>d"] {
+            let text = try #require(paragraph(source))
+            #expect(String(text.characters) == "acd")
+            #expect(intent(of: "c", in: text)?.contains(.stronglyEmphasized) == true)
+        }
+        // The shortest comments end at once, so the script after them is still seen.
+        #expect(plain(ChatMarkdown.parse("a<!--><script><!-- y -->alert(1)</script>b")) == ["p:ab"])
+        #expect(plain(ChatMarkdown.parse("a<!---><script><!-- y -->alert(1)</script>b")) == ["p:ab"])
+    }
+
+    @Test("A combining mark after a quote or a > does not hide it")
+    func combiningMarks() throws {
+        #expect(plain(ChatMarkdown.parse("a<img alt='\u{0338}'><script><b title='\u{0338}'>alert(1)</script>b")) == ["p:ab"])
+        #expect(plain(ChatMarkdown.parse("a<script>\u{0338}alert(1)</script>b")) == ["p:ab"])
+        // The text after the tag keeps its own scalars: no stray `>`, nothing lost.
+        let text = try #require(paragraph("a<br>\u{0301}b"))
+        #expect(Array(text.unicodeScalars) == ["a", "\n", "\u{0301}", "b"])
+    }
+
+    @Test("A quoted > or tag in an attribute stays inside its tag")
+    func quotedAttributes() throws {
+        #expect(plain(ChatMarkdown.parse("a<script title='>'>x</script>b")) == ["p:ab"])
+        #expect(links(#"a<a title=">" href="https://example.com">t</a>b"#) == ["https://example.com"])
+        let text = try #require(paragraph("a<img alt='<script>'><b>c</b>d"))
+        #expect(String(text.characters) == "acd")
+        #expect(intent(of: "c", in: text)?.contains(.stronglyEmphasized) == true)
+    }
+
+    @Test("A hyphenated tag name is its own tag, not the tag it starts with")
+    func hyphenatedTagName() throws {
+        let text = try #require(paragraph("a<b-x>c</b-x>d<br-x>e"))
+        #expect(String(text.characters) == "acde")
+        #expect(intent(of: "c", in: text)?.contains(.stronglyEmphasized) != true)
+    }
+
     @Test("Inline <a href> links when the scheme is allowed, and is text when it is not")
     func inlineAnchor() {
         #expect(links(#"go <a href="https://x.com">here</a> now"#) == ["https://x.com"])
