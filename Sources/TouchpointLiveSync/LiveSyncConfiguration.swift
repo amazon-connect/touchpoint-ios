@@ -60,7 +60,9 @@ extension LiveSyncConfiguration {
         "nlu.acxd.connect\(stageSuffix).\(region).amazonaws.com"
     }
 
-    func socketURL(credentials: LiveSyncCredentials) throws -> URL {
+    /// The socket URL. `protocol=2` declares the session-key protocol on every connect; `ticket` is a
+    /// single-use reconnect ticket, sent only while a session key is held.
+    func socketURL(credentials: LiveSyncCredentials, ticket: String? = nil) throws -> URL {
         var components = URLComponents()
         components.scheme = "wss"
         components.host = socketHost
@@ -71,7 +73,8 @@ extension LiveSyncConfiguration {
             URLQueryItem(name: "apiKey", value: credentials.apiKey),
             URLQueryItem(name: "conversationId", value: conversationId),
             URLQueryItem(name: "type", value: "voice-plus"),
-        ]
+            URLQueryItem(name: "protocol", value: "2"),
+        ] + (ticket.map { [URLQueryItem(name: "ticket", value: $0)] } ?? [])
         guard let url = components.url else {
             throw LiveSyncError.invalidConfiguration("Could not build the Live Sync socket URL")
         }
@@ -85,6 +88,18 @@ extension LiveSyncConfiguration {
         components.path = "/nlu/c/\(credentials.deploymentKey)/\(channelKey)/context"
         guard let url = components.url else {
             throw LiveSyncError.invalidConfiguration("Could not build the Live Sync context URL")
+        }
+        return url
+    }
+
+    /// Where a session key is exchanged for a reconnect ticket: beside the context endpoint.
+    func reconnectTicketURL(credentials: LiveSyncCredentials) throws -> URL {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = apiHost
+        components.path = "/nlu/c/\(credentials.deploymentKey)/\(channelKey)/reconnect-ticket"
+        guard let url = components.url else {
+            throw LiveSyncError.invalidConfiguration("Could not build the Live Sync reconnect-ticket URL")
         }
         return url
     }

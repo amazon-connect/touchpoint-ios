@@ -271,8 +271,23 @@ public final class LiveSyncClient: LiveSyncControl {
     private var staleWatch: Task<Void, Never>?
     private var hasReceivedFrame = false
 
+    /// The session key the service issued for this conversation, or `nil` before one arrives (and
+    /// always against a service that issues none).
+    ///
+    /// The SDK presents it itself on every request it makes. Read it only to present it on a Live
+    /// Sync request your app sends on its own — a Live Sync Script step, as the `nlx-session-key`
+    /// header — because once a conversation has a key the service refuses such requests without it.
+    /// It is a bearer secret for the conversation: never log it, put it in a URL, or send it anywhere
+    /// but the Live Sync API.
+    public var sessionKey: String? { sessionKeys.current }
+
     private let urlSession: URLSession
     private let credentials: any LiveSyncCredentialSource
+    private let registry: LiveSyncConversationRegistry
+    private let sessionKeys: LiveSyncSessionKey
+    /// The registry key for this client's conversation.
+    private let conversationScope: String
+    private let keyWaitClock: any LiveSyncSleeping
     private let transports: any LiveSyncTransportFactory
     private let clock: any LiveSyncSleeping
     private let idleClock: any LiveSyncSleeping
@@ -342,6 +357,11 @@ public final class LiveSyncClient: LiveSyncControl {
     ///   - idleReconnectThreshold: see ``idleReconnectThreshold``. Default 4 minutes, under the
     ///     backend's 5-minute connection lease.
     ///   - staleContactThreshold: see ``staleContactThreshold``.
+    ///   - sessionKeyStore: where the conversation's ``sessionKey`` is kept across an app relaunch,
+    ///     normally the same `SecurityFrameworkKeychainStore` the rest of the SDK uses. The item is
+    ///     readable only while the device is unlocked and never leaves it. `nil` keeps the key in
+    ///     memory only: after a relaunch the service must issue another, and it issues only a few per
+    ///     conversation.
     public convenience init(
         configuration: LiveSyncConfiguration,
         credentials: any LiveSyncCredentialSource,
@@ -350,14 +370,15 @@ public final class LiveSyncClient: LiveSyncControl {
         autoConnect: Bool = true,
         session: TouchpointSession? = nil,
         idleReconnectThreshold: Duration? = .seconds(240),
-        staleContactThreshold: Duration? = .seconds(45)
+        staleContactThreshold: Duration? = .seconds(45),
+        sessionKeyStore: (any KeychainStore)? = nil
     ) {
         self.init(configuration: configuration, credentials: credentials, consent: consent,
                   reconnection: reconnection, autoConnect: false,
                   urlSession: URLSession(configuration: .default),
                   transports: WebSocketTransportFactory(), clock: ContinuousClockSleeper(),
                   idleClock: ContinuousClockSleeper(), idleReconnectThreshold: idleReconnectThreshold,
-                  staleContactThreshold: staleContactThreshold)
+                  staleContactThreshold: staleContactThreshold, sessionKeyStore: sessionKeyStore)
         if let session { attach(to: session) }
         observeApplicationLifecycle()
         if autoConnect { connect() }
@@ -374,10 +395,19 @@ public final class LiveSyncClient: LiveSyncControl {
         clock: any LiveSyncSleeping,
         idleClock: (any LiveSyncSleeping)? = nil,
         idleReconnectThreshold: Duration? = nil,
-        staleContactThreshold: Duration? = nil
+        staleContactThreshold: Duration? = nil,
+        sessionKeyStore: (any KeychainStore)? = nil,
+        registry: LiveSyncConversationRegistry = .shared,
+        keyWaitClock: any LiveSyncSleeping = ContinuousClockSleeper(),
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.configuration = configuration
         self.credentials = credentials
+        self.registry = registry
+        self.keyWaitClock = keyWaitClock
+        conversationScope = "\(configuration.apiHost)|\(configuration.conversationId)"
+        sessionKeys = LiveSyncSessionKey(conversationId: configuration.conversationId, scope: conversationScope,
+                                         store: sessionKeyStore, registry: registry, now: now)
         self.consent = consent
         self.reconnection = reconnection
         self.urlSession = urlSession
@@ -554,6 +584,10 @@ public final class LiveSyncClient: LiveSyncControl {
         // live through teardown, so the host still hears the decline.
         declinePendingConfirmation()
         disconnect()
+        // The contact has ended: its session key goes with it, from memory and the store. A
+        // `disconnect()` keeps it, because a client is also closed to be replaced by another for the
+        // same conversation.
+        sessionKeys.clear()
         advertisedContext = LiveSyncContext()
         hasContextToSend = false
         onAction = nil
@@ -645,6 +679,14 @@ public final class LiveSyncClient: LiveSyncControl {
             guard let (transport, stream) = weak.openTransport(request: request, attempt: attempt) else { return }
 
             for await event in stream {
+                // The session key first, even on a loop that is stopping: the service counts it as
+                // delivered, so dropping it would leave the conversation locked to a key nobody holds.
+                // It is not activity from the assistant, so it resets neither backoff nor the
+                // stale-contact watch.
+                if case .text(let text) = event, let c = weak.client, c.consumeSessionKeyFrame(text) {
+                    if Task.isCancelled { transport.close(); break }
+                    continue
+                }
                 // Frames queued before a `disconnect()` must not reach the host after it.
                 if Task.isCancelled { transport.close(); break }
                 guard let c = weak.client else { transport.close(); return }
@@ -848,6 +890,9 @@ public final class LiveSyncClient: LiveSyncControl {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(creds.apiKey, forHTTPHeaderField: "nlx-api-key")
+        if let key = sessionKeys.current {
+            request.setValue(key, forHTTPHeaderField: "nlx-session-key")
+        }
         if let userAgent = configuration.userAgent {
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         }
@@ -902,6 +947,28 @@ public final class LiveSyncClient: LiveSyncControl {
         let conversationId: String
         let context: [String: JSONValue]
     }
+
+    // MARK: - Session key
+
+    /// Takes the service's session-key frame, `{"classification":"liveSyncSessionKey",
+    /// "conversationId":…,"sessionKey":…}`. Returns whether `text` was one: such a frame is the
+    /// service's, never a command, so it is consumed whether or not its key is taken. The key is taken
+    /// only for this conversation, only when well formed, and never after ``teardown()``.
+    func consumeSessionKeyFrame(_ text: String) -> Bool {
+        guard text.contains(Self.sessionKeyClassification), let data = text.data(using: .utf8),
+              let frame = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              frame["classification"] as? String == Self.sessionKeyClassification else { return false }
+        guard !isTornDown, frame["conversationId"] as? String == configuration.conversationId,
+              let key = frame["sessionKey"] as? String, LiveSyncSessionKey.isWellFormed(key) else { return true }
+        sessionKeys.put(key)
+        registry.noteKey(from: configuration.apiHost)
+        return true
+    }
+
+    private static let sessionKeyClassification = "liveSyncSessionKey"
+
+    /// Tests: read the stored key now rather than at the next connection.
+    func loadSessionKeyForTesting() async { await sessionKeys.load() }
 
     // MARK: - Invocations
 

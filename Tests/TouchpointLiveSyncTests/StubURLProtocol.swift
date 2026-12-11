@@ -8,12 +8,16 @@ final class StubURLProtocol: URLProtocol {
         var body: Data = Data()
         /// Answer with a bare `URLResponse` rather than an `HTTPURLResponse` (a non-HTTP response must not read as success).
         var nonHTTP: Bool = false
+        /// Fail the request with this error instead of answering (a network failure).
+        var failure: URLError.Code?
     }
 
     private final class State: @unchecked Sendable {
         private let lock = NSLock()
         private var stub = Stub()
         private var requests: [URLRequest] = []
+        /// Answers for requests whose path ends with the key, taken in order; then the default stub.
+        private var scripted: [String: [Stub]] = [:]
 
         var recordedRequests: [URLRequest] { lock.withLock { requests } }
 
@@ -21,12 +25,23 @@ final class StubURLProtocol: URLProtocol {
             lock.withLock {
                 self.stub = stub
                 requests = []
+                scripted = [:]
             }
+        }
+
+        func script(_ stubs: [Stub], forPathSuffix suffix: String) {
+            lock.withLock { scripted[suffix, default: []].append(contentsOf: stubs) }
         }
 
         func record(_ request: URLRequest) -> Stub {
             lock.withLock {
                 requests.append(request)
+                let path = request.url?.path ?? ""
+                if let suffix = scripted.keys.first(where: { path.hasSuffix($0) }), var queue = scripted[suffix], !queue.isEmpty {
+                    let next = queue.removeFirst()
+                    scripted[suffix] = queue
+                    return next
+                }
                 return stub
             }
         }
@@ -39,6 +54,17 @@ final class StubURLProtocol: URLProtocol {
     }
 
     static var recordedRequests: [URLRequest] { state.recordedRequests }
+
+    /// Queues answers for requests whose path ends with `suffix` (for example `/reconnect-ticket`),
+    /// used in order before the default stub applies again. Cleared by `reset`.
+    static func script(_ stubs: [Stub], forPathSuffix suffix: String) {
+        state.script(stubs, forPathSuffix: suffix)
+    }
+
+    /// The recorded requests whose path ends with `suffix`.
+    static func requests(withPathSuffix suffix: String) -> [URLRequest] {
+        state.recordedRequests.filter { ($0.url?.path ?? "").hasSuffix(suffix) }
+    }
 
     /// The session configuration that routes through this stub.
     static func makeSession() -> URLSession {
@@ -58,6 +84,10 @@ final class StubURLProtocol: URLProtocol {
             captured.httpBody = Data(reading: stream)
         }
         let stub = Self.state.record(captured)
+        if let failure = stub.failure {
+            client?.urlProtocol(self, didFailWithError: URLError(failure))
+            return
+        }
 
         let response: URLResponse = stub.nonHTTP
             ? URLResponse(url: request.url!, mimeType: "application/json", expectedContentLength: stub.body.count, textEncodingName: nil)
