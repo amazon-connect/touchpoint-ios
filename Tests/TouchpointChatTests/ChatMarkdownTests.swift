@@ -261,14 +261,18 @@ struct ChatMarkdownTests {
     }
 
     @Test("A combining mark after a quote or a > does not hide it")
-    func combiningMarks() {
+    func combiningMarks() throws {
         #expect(plain(ChatMarkdown.parse("a<img alt='\u{0338}'><script><b title='\u{0338}'>alert(1)</script>b")) == ["p:ab"])
         #expect(plain(ChatMarkdown.parse("a<script>\u{0338}alert(1)</script>b")) == ["p:ab"])
+        // The text after the tag keeps its own scalars: no stray `>`, nothing lost.
+        let text = try #require(paragraph("a<br>\u{0301}b"))
+        #expect(Array(text.unicodeScalars) == ["a", "\n", "\u{0301}", "b"])
     }
 
     @Test("A quoted > or tag in an attribute stays inside its tag")
     func quotedAttributes() throws {
         #expect(plain(ChatMarkdown.parse("a<script title='>'>x</script>b")) == ["p:ab"])
+        #expect(links(#"a<a title=">" href="https://example.com">t</a>b"#) == ["https://example.com"])
         let text = try #require(paragraph("a<img alt='<script>'><b>c</b>d"))
         #expect(String(text.characters) == "acd")
         #expect(intent(of: "c", in: text)?.contains(.stronglyEmphasized) == true)

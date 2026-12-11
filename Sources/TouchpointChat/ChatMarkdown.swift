@@ -209,7 +209,7 @@ enum ChatMarkdown {
             self.closing = closing
             self.name = name.lowercased()
             guard self.name == "a",
-                  let h = attributes.firstMatch(of: #/(?i)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/#) else {
+                  let h = attributes.firstMatch(of: #/(?i)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/#.matchingSemantics(.unicodeScalar)) else {
                 href = nil
                 return
             }
