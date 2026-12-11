@@ -3,8 +3,8 @@ import Testing
 @testable import TouchpointChat
 @testable import TouchpointCore
 
-/// Parsing only: these assert the block structure Foundation hands over and the five details the
-/// prior art warned about. Appearance is covered by screenshots of a running app, the only tier
+/// Parsing only: these assert the block structure Foundation hands over and the five details
+/// `ChatMarkdown` lists. Appearance is covered by screenshots of a running app, the only tier
 /// that can judge it.
 struct ChatMarkdownTests {
 

@@ -8,8 +8,7 @@ import Observation
 /// vanish, the new screen's appear, a few re-renders settle). The first change starts a 50 ms
 /// timer; every further change restarts it; the post goes out when the tree has been quiet for 50 ms
 /// **or** 300 ms after the first change, whichever comes first — so a tree that never settles still
-/// advertises something. The values are the one prior art's defaults and are a starting point to be
-/// measured, not a validated optimum.
+/// advertises something. The values are a starting point to be measured, not a validated optimum.
 ///
 /// **Diff by content.** A set whose fingerprint equals the last one advertised is ignored before
 /// any timer starts, so re-renders with unchanged content, and view-identity churn that recreates

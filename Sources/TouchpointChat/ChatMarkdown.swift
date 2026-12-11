@@ -19,8 +19,7 @@ import TouchpointCore
 /// `AttributedString` handed straight to it collapses headings, lists and code into undifferentiated
 /// body text. Laying out blocks is the only part worth writing.
 ///
-/// Details taken from that prior art rather than rediscovered, each with a test in
-/// `ChatMarkdownTests`:
+/// Details that are easy to get wrong, each with a test in `ChatMarkdownTests`:
 /// 1. Components arrive **innermost-first**, so the first list component encountered is the
 ///    innermost one. Overwriting while iterating keeps the outermost and silently glues every
 ///    nested item onto its parent.

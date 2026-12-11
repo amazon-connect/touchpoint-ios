@@ -556,8 +556,6 @@ struct TouchpointSessionTests {
         pump.cancel()
     }
 
-    // MARK: Adversarial round
-
     @Test("A lost connection retains the credentials so the contact stays resumable; end() forgets them")
     func connectionLostRetainsCredentials() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tp-cl-\(UUID().uuidString)")
@@ -748,8 +746,6 @@ struct TouchpointSessionTests {
         #expect(after.isEmpty, "events after contactEnded: \(after.count)")
         pump.cancel()
     }
-
-    // MARK: Adversarial round
 
     @Test("send() surfaces the optimistic echo as an event, so a UI bound only to events shows the bubble at once")
     func sendEmitsEcho() async throws {
