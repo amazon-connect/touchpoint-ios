@@ -7,6 +7,16 @@ public API; a patch release never does. Each release is a git tag equal to `Touc
 Changes since the last release go under a `## [Unreleased]` heading at the top. How to release is
 in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
+## [Unreleased]
+
+### Fixed
+
+- `TouchpointChat`: HTML tags that touch each other in an assistant message now each take effect.
+  `<br><br>` breaks the line twice, leaving a blank line as on web, where before both breaks were
+  dropped and the words on either side ran together. Adjacent `<b>`, `<i>`, `<a>` and other tags
+  now apply too, and a `<script>` or `<style>` next to another tag is dropped with its content.
+- `TouchpointChat`: a `>` inside a quoted attribute value no longer ends an inline HTML tag.
+
 ## [0.1.0] - 2026-11-10
 
 First public release.

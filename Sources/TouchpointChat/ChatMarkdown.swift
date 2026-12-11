@@ -40,7 +40,8 @@ import TouchpointCore
 ///   `<strike>` struck, `<br>` a line break, `<a href>` a link; `<script>` and `<style>` are dropped
 ///   **with their content**; any other tag is dropped and its text kept. Foundation hands HTML over
 ///   as literal runs (`.inlineHTML` inside a paragraph, `.blockHTML` for a block of it), so this
-///   file reads them; an HTML block keeps its text but not its emphasis.
+///   file reads them, one tag at a time even when tags that touch arrive as one run; an HTML block
+///   keeps its text but not its emphasis.
 /// - **Bounds** before parsing, as Android's: past ``maximumSourceLength`` characters or
 ///   ``maximumNesting`` levels of quotes and lists, the message is shown as its text.
 ///
@@ -150,22 +151,25 @@ enum ChatMarkdown {
                 continue
             }
             if inline.contains(.inlineHTML) {
-                guard let tag = HTMLTag(String(slice.characters)) else { continue }   // a comment, a declaration
-                if let open = dropping {
-                    if tag.closing, tag.name == open { dropping = nil }
-                    continue
-                }
-                switch tag.name {
-                case "script", "style": if !tag.closing { dropping = tag.name }
-                case "b", "strong": bold = max(0, bold + (tag.closing ? -1 : 1))
-                case "i", "em": italic = max(0, italic + (tag.closing ? -1 : 1))
-                case "s", "del", "strike": struck = max(0, struck + (tag.closing ? -1 : 1))
-                case "a": if tag.closing { _ = anchors.popLast() } else { anchors.append(tag.href.flatMap { URL(string: $0) }) }
-                case "br":
-                    var newline = AttributedString("\n")
-                    newline.presentationIntent = run.presentationIntent
-                    out.append(newline)
-                default: break   // any other tag: dropped, its text kept
+                // Pieces of HTML that touch (`<br><br>`, `<b><i>`) share their attributes, so
+                // Foundation hands them over as one run: read each tag in it, in order.
+                for tag in htmlTags(in: String(slice.characters)) {
+                    if let open = dropping {
+                        if tag.closing, tag.name == open { dropping = nil }
+                        continue
+                    }
+                    switch tag.name {
+                    case "script", "style": if !tag.closing { dropping = tag.name }
+                    case "b", "strong": bold = max(0, bold + (tag.closing ? -1 : 1))
+                    case "i", "em": italic = max(0, italic + (tag.closing ? -1 : 1))
+                    case "s", "del", "strike": struck = max(0, struck + (tag.closing ? -1 : 1))
+                    case "a": if tag.closing { _ = anchors.popLast() } else { anchors.append(tag.href.flatMap { URL(string: $0) }) }
+                    case "br":
+                        var newline = AttributedString("\n")
+                        newline.presentationIntent = run.presentationIntent
+                        out.append(newline)
+                    default: break   // any other tag: dropped, its text kept
+                    }
                 }
                 continue
             }
@@ -182,19 +186,27 @@ enum ChatMarkdown {
         return out
     }
 
-    /// One literal tag, as Foundation hands it over: `<b>`, `</a>`, `<a href="…">`, `<br/>`.
+    /// The tags in one inline-HTML run, in order. Comments, processing instructions, CDATA and
+    /// declarations are matched too, so a `<`, `>` or quote inside one is never read as a tag; they
+    /// yield nothing. A quoted `>` stays inside its tag.
+    static func htmlTags(in raw: String) -> [HTMLTag] {
+        let construct = #/<!---?>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/#
+        return raw.matches(of: construct).compactMap { match in
+            guard let name = match.output.2 else { return nil }
+            return HTMLTag(name: String(name), closing: match.output.1?.isEmpty == false,
+                           attributes: String(match.output.3 ?? ""))
+        }
+    }
+
+    /// One literal tag: `<b>`, `</a>`, `<a href="…">`, `<br/>`.
     struct HTMLTag {
         let name: String
         let closing: Bool
         let href: String?
 
-        init?(_ raw: String) {
-            guard let tagPattern = try? Regex(#"^<(/?)([A-Za-z][A-Za-z0-9]*)\b([^>]*)>$"#),
-                  let match = raw.firstMatch(of: tagPattern),
-                  let closing = match.output[1].substring, let name = match.output[2].substring else { return nil }
-            self.closing = !closing.isEmpty
+        init(name: String, closing: Bool, attributes: String) {
+            self.closing = closing
             self.name = name.lowercased()
-            let attributes = match.output[3].substring.map(String.init) ?? ""
             if let hrefPattern = try? Regex(#"(?i)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#),
                let h = attributes.firstMatch(of: hrefPattern) {
                 href = (h.output[1].substring ?? h.output[2].substring ?? h.output[3].substring).map(String.init)
