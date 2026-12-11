@@ -1,4 +1,4 @@
-// Frames captured from a live showcase flow on 2026-10-20: exactly what the assistant put on the Connect
+// Frames as Connect delivers them: exactly what the assistant put on the Connect
 // chat wire, with the view token replaced by a fake one.
 enum ShowcaseFrames {
     static let cardAndDate = #"{"templateType":"TouchpointModality","version":"1.0","data":{"content":{"title":"When did you first notice this charge?","modalityPayload":{"message":"When did you first notice this charge?","type":"message","modalities":{"DefaultCard":{"id":"charge","rows":[{"label":"Merchant","value":"Harbour Coffee"},{"label":"Amount","value":"$6.75"},{"label":"Date","value":"Oct 3"}]},"DefaultDateInput":{"$saveAs":{"id":"Noticed","type":"slot"}}}}}}}"#

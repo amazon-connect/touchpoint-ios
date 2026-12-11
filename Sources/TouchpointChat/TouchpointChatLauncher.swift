@@ -50,7 +50,7 @@ public struct TouchpointChatView: View {
 
     /// - Parameters:
     ///   - header: Title bar drawn by the SDK. `nil` draws a bar only if there is a control to put in
-    ///     it (close, restart, settings); the template has no title.
+    ///     it (close, restart, settings); there is no default title.
     ///   - actions: Host hooks; each adds exactly one control (see `TouchpointChatActions`).
     ///   - onClose: Called by the header's close control. The host decides what closing means —
     ///     collapsing a dock, dismissing a sheet — because only it owns the container.
@@ -258,7 +258,7 @@ struct TouchpointChatModifier: ViewModifier {
             content
         case .sheet(let detents):
             content.sheet(isPresented: $isPresented) {
-                // No default title: the template's sheet is controls only. The close control alone
+                // No default title: the sheet is controls only. The close control alone
                 // makes the bar appear.
                 TouchpointChatView(session: session, theme: theme, header: header, actions: actions,
                                    onClose: { isPresented = false }, options: options, views: views)

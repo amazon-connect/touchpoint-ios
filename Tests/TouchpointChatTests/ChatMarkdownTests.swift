@@ -292,7 +292,7 @@ struct ChatMarkdownTests {
         #expect(plain(ChatMarkdown.parse("go <a href='javascript:alert(1)'>here</a> now")) == ["p:go here now"])
     }
 
-    /// A past defect: script and style text was shown. Dropped with their content, inline
+    /// Script and style text never shows: dropped with their content, inline
     /// and as an HTML block, closed or not.
     @Test("<script> and <style> are dropped with their content, inline and as blocks")
     func scriptAndStyleDropped() {

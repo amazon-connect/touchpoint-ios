@@ -126,7 +126,7 @@ struct CredentialBrokerTests {
         #expect(kinds == ["mapped"])
     }
 
-    @Test("invalidate during an in-flight vend wins: the stale result is not cached (m1)")
+    @Test("invalidate during an in-flight vend wins: the stale result is not cached")
     func invalidateBeatsInflight() async throws {
         let backend = ScriptedBackend()
         await backend.setDelay(.milliseconds(150))

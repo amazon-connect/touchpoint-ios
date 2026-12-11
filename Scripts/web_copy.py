@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Touchpoint web's translations into the iOS String Catalog.
 
-Named web_copy.py, with an underscore, as Python module names are. Web ships its
-UI copy in eleven translations
+Web ships its UI copy in eleven translations
 (de, es, fr, fr-CA, id, it, ja, ko, pt, zh-CN, zh-TW) in src/utils/useCopy.ts; this
 writes those translations, string for string, into Localizable.xcstrings for every
 SDK key that has a true web counterpart. A key with no counterpart keeps its `en`

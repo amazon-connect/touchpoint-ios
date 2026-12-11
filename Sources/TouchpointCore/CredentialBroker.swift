@@ -104,7 +104,7 @@ public actor CredentialBroker: LiveSyncCredentialSource {
         let fresh: LiveSyncCredentials
         do { fresh = try await task.value } catch { return try stillValidCachedValue(or: error) }
         // An invalidate that raced this vend bumps the generation; the stale result is returned to
-        // its caller but never cached (m1).
+        // its caller but never cached.
         if generation == self.generation {
             let cached = Cached(value: fresh, issuedAt: now())
             liveSync = cached

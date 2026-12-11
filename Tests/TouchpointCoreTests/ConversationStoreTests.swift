@@ -151,7 +151,7 @@ struct ConversationStoreTests {
         #expect(try await reopened.messages(contactID: "c2").first?.body == "after wipe")
     }
 
-    @Test("A duplicate receipt (same state) is an idempotent no-op, not an error (m3)")
+    @Test("A duplicate receipt (same state) is an idempotent no-op, not an error")
     func idempotentReceipt() async throws {
         let dir = try tempDir()
         let store = try await makeStore(dir)

@@ -12,7 +12,7 @@
 #   make build-ios    all four products for a generic iOS device, with the real Chime/chat SDKs
 #   make hooks        install the pre-commit (precommit) and pre-push (check) hooks
 #
-# From a shell inside another sandbox (some agent runtimes), SwiftPM's own sandbox cannot nest;
+# From a shell inside another sandbox, SwiftPM's own sandbox cannot nest;
 # set SWIFTPM_FLAGS="--build-system swiftbuild --disable-sandbox". Never make that the default.
 
 SWIFT        ?= swift

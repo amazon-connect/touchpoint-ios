@@ -4,14 +4,13 @@ import TouchpointCore
 import AVKit
 #endif
 
-/// The floating voice rail (design-01…03): a translucent, hairlined capsule holding the call's
+/// The floating voice rail: a translucent, hairlined capsule holding the call's
 /// controls — an optional host menu, the speaker, the microphone, screen sharing while the agent
 /// has asked for it, and a red close. Expanding rings
 /// surround whichever side is currently audible, which is what makes a voice call legible without
 /// any text.
 ///
-/// The host places it; the SDK owns its look and its wiring to the call. Vertical by default, as in
-/// the template.
+/// The host places it; the SDK owns its look and its wiring to the call. Vertical by default.
 @MainActor
 public struct TouchpointVoiceMiniRail: View {
     @Environment(\.touchpointTheme) private var theme
@@ -30,7 +29,7 @@ public struct TouchpointVoiceMiniRail: View {
 
     /// - Parameters:
     ///   - call: The call the rail controls and reflects.
-    ///   - axis: `.vertical` matches the mobile template; `.horizontal` suits a wide layout.
+    ///   - axis: `.vertical` is the default; `.horizontal` suits a wide layout.
     ///   - onMenu: The host's menu. Omit it and no menu control is drawn.
     ///   - onOpenChat: Opens the host's chat. Drawn first, so during a call the rail can stand in
     ///     for the host's own "Support" launcher — one pill rather than two side by side.

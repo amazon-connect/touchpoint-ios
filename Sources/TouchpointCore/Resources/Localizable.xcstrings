@@ -1778,7 +1778,7 @@
       }
     },
     "touchpoint.composer.voiceMode": {
-      "comment": "Visible label on the composer's voice pill, which starts voice mode (design-05…12).",
+      "comment": "Visible label on the composer's voice pill, which starts voice mode.",
       "extractionState": "manual",
       "localizations": {
         "en": {

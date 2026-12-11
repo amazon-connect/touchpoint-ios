@@ -52,7 +52,7 @@ enum WideLayout {
     }
 }
 
-/// Caps content at web's 640 and centres it when the surface is wide, with the tablet block inset
+/// Caps content at web's 640 and centres it when the surface is wide, with the tablet block inset;
 /// a no-op on a phone, so phone layout is untouched. Applied to the transcript, composer,
 /// welcome and settings — the blocks web holds to `md:max-w-content md:mx-auto`.
 struct TabletContentFrame: ViewModifier {

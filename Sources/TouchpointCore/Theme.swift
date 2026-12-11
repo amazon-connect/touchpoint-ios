@@ -15,11 +15,9 @@ import AppKit
 /// Every colour token is a `Color`, not a hex string, and that is deliberate: a hex string cannot
 /// carry a light and dark pair, so any integrator-set colour would lose Dark Mode.
 ///
-/// A host **may** override the font family (web's theme `fontFamily`, `Theme.tsx`). It was
-/// excluded to protect Dynamic Type; that call is
-/// reversed here to match web, because the override is applied in a
-/// way that keeps Dynamic Type scaling — see ``TranscriptMetrics/fontFamily`` and the `textFont`
-/// helper. Text sizes are still exposed only through `TranscriptMetrics`; `fontFamily` chooses the
+/// A host **may** override the font family (web's theme `fontFamily`, `Theme.tsx`). The override
+/// is applied in a way that keeps Dynamic Type scaling — see ``TranscriptMetrics/fontFamily`` and
+/// the `textFont` helper. Text sizes are still exposed only through `TranscriptMetrics`; `fontFamily` chooses the
 /// face, not the size.
 public struct TouchpointTheme: Sendable, Equatable {
     /// The ink. Body text at tier 90 (web `text-primary`), quiet text at 60, fills at 10, wells
@@ -84,7 +82,7 @@ public struct TouchpointTheme: Sendable, Equatable {
     /// is preserved (see `TranscriptMetrics.textFont`). Glyphs (SF Symbols) are never refaced.
     public var fontFamily: String?
 
-    /// The two surface treatments the design shows.
+    /// The two surface treatments.
     ///
     /// - `glass` is **the web SDK's surface**, and the default: a translucent fill over a blurred
     ///   backdrop with the wash, sheen and grain layers (`Layout.tsx` + `BackgroundDecoration.tsx`).
@@ -206,8 +204,7 @@ public struct TouchpointTheme: Sendable, Equatable {
         public static let background = Color.dynamic(
             light: Color(red: 242 / 255, green: 242 / 255, blue: 242 / 255).opacity(0.9),
             dark: Color(red: 27 / 255, green: 27 / 255, blue: 33 / 255).opacity(0.95))
-        /// The `.flat` card: solid white in light (design-05…12 draw the panel pure white on the
-        /// host screen), and the same #1B1B21 as glass in dark, opaque.
+        /// The `.flat` card: solid white in light, and the same #1B1B21 as glass in dark, opaque.
         public static let flatBackground = Color.dynamic(
             light: .white,
             dark: Color(red: 27 / 255, green: 27 / 255, blue: 33 / 255))

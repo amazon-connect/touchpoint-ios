@@ -97,7 +97,7 @@ struct WebParityMetricsTests {
         #expect(m.textButtonVerticalPadding == 16)    // py-4
     }
 
-    @Test("Text-driven space scales linearly; control geometry stops at 1.6× — the settled deviation")
+    @Test("Text-driven space scales linearly; control geometry stops at 1.6× — an iOS-only choice")
     func scalingPolicy() {
         let big = TranscriptMetrics(scale: TranscriptMetrics.scale(for: .accessibility3), theme: .default)
         // Text and the space around it grow with the text they separate.

@@ -13,7 +13,7 @@ enum TranscriptLayout {
         /// Copy hangs off the end of an inbound run — never the customer's own words, never a
         /// `.system` notice, and never a half-written streaming reply.
         let showsActions: Bool
-        /// Feedback is about the **assistant's** answer (design-01). A human agent's reply is not
+        /// Feedback is about the **assistant's** answer. A human agent's reply is not
         /// rated, and neither is a system notice.
         let allowsFeedback: Bool
         var id: UUID { message.clientMessageID }

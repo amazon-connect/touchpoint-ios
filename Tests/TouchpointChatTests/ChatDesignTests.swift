@@ -7,7 +7,7 @@ import Testing
 import TouchpointCore
 @testable import TouchpointChat
 
-/// The transcript takes the mobile template's shape (design-01…03). Pure
+/// The transcript's layout rules. Pure
 /// derivations are tested directly; what needs pixels is in `TranscriptSnapshotTests`.
 @Suite("Chat design")
 @MainActor
@@ -63,7 +63,7 @@ struct ChatDesignTests {
         #expect(ChatHeaderBar.drawsBar(hasTitle: false, hasRestart: false, hasSettings: false, hasClose: true))
     }
 
-    @Test("The title is optional: the template has none, the bank dock has one")
+    @Test("The title is optional: the default has none, a host can add one")
     func optionalTitle() {
         #expect(ChatHeader().title == nil)
         #expect(ChatHeader(title: "Acme Bank Support").title == "Acme Bank Support")
@@ -73,7 +73,7 @@ struct ChatDesignTests {
 
     @Test("No participant name is drawn: web's `showParticipantInfo` defaults false")
     func noSenderNames() {
-        // The name used to be drawn once per run for a human agent. Web draws none and announces a
+        // Web draws no name and announces a
         // handover with a transcript notice instead. VoiceOver still names the sender
         // through `bubbleLabel`, so a screen reader loses nothing — asserted in `bubbleLabel` below.
         #expect(ChatTranscriptModel.senderName(msg("agent", .inbound, role: .agent, seq: 1)) == TouchpointStrings.agentSenderLabel)

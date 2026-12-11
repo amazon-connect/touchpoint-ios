@@ -52,8 +52,8 @@ expect_fail "no-crash force-unwrap" "C4 force-unwrap flagged" sh "$S/lint.sh" "$
 expect_fail "no-crash force-unwrap" "C4b force-unwrap inside interpolation flagged" sh "$S/lint.sh" "$F/lint/interpolation.swift"
 expect_pass "C5 Sources/ tree passes"                sh "$S/lint.sh" "$ROOT/Sources"
 expect_pass "C6 default run excludes Tests/"         sh "$S/lint.sh"
-expect_count 14 "scaled-metrics " "C7 all 14 scaled-metrics literal forms flagged" sh "$S/lint.sh" "$F/lint/f9-literals.swift"
-expect_pass "C8 scaled metrics pass"             sh "$S/lint.sh" "$F/lint/f9-clean.swift"
+expect_count 14 "scaled-metrics " "C7 all 14 scaled-metrics literal forms flagged" sh "$S/lint.sh" "$F/lint/scaled-metrics-literals.swift"
+expect_pass "C8 scaled metrics pass"             sh "$S/lint.sh" "$F/lint/scaled-metrics-clean.swift"
 
 echo "scan-secrets.sh (secret-scan)"
 expect_pass "D1 clean fixture passes"                sh "$S/scan-secrets.sh" "$F/scan/clean.txt"
@@ -67,6 +67,8 @@ expect_pass "D2o without TP_SCAN_PATTERNS the same text passes" env TP_SCAN_PATT
 mkdir -p "$WORK/selfskip" && (cd "$WORK/selfskip" && git init -q) && \
     printf 'self\tselfskip-marker\n# selfskip-marker\n' > "$WORK/selfskip/patterns.txt"
 expect_pass "D2s a tree scan skips the pattern file itself" env TP_SCAN_ROOT="$WORK/selfskip" TP_SCAN_PATTERNS="$WORK/selfskip/patterns.txt" sh "$S/scan-secrets.sh"
+printf 'selfskip-marker\n' > "$WORK/selfskip/leak.txt"
+expect_fail "secret-scan: self" "D2t the same tree scan still finds the pattern in another file" env TP_SCAN_ROOT="$WORK/selfskip" TP_SCAN_PATTERNS="$WORK/selfskip/patterns.txt" sh "$S/scan-secrets.sh"
 expect_exit 2 "D2m a named pattern file that is missing is an error" env TP_SCAN_PATTERNS="$WORK/no-such-patterns.txt" sh "$S/scan-secrets.sh" "$F/scan/clean.txt"
 printf 'broken\t(unclosed\n' > "$WORK/bad-patterns.txt"
 expect_exit 2 "D2r a pattern file with an invalid regex is an error, not a finding" env TP_SCAN_PATTERNS="$WORK/bad-patterns.txt" sh "$S/scan-secrets.sh" "$F/scan/clean.txt"

@@ -156,8 +156,8 @@ struct DesignSystemTests {
         }
         let meanDelta = deltas.reduce(0, +) / Double(deltas.count)
 
-        // This tile used to be one uniform random byte per pixel: sd 74, and neighbours differing
-        // by 86 on average — the maximum contrast noise can have, which on a near-black panel read
+        // One uniform random byte per pixel would give sd 74, and neighbours differing
+        // by 86 on average — the maximum contrast noise can have, which on a near-black panel reads
         // as hard static rather than the film web paints. Web's `feTurbulence` is a fractal sum
         // (`index.css:277`), which puts most of its energy in the coarsest octave, and the browser
         // evaluates it at device resolution, so neighbouring device pixels sit close together.
@@ -310,7 +310,7 @@ struct DesignSystemTests {
         let p = try #require(PixelProbe.render(chip, width: 300, height: 80))
         let bounds = try #require(p.inkBounds(scale: 2, minAlpha: 0.02))
         #expect(bounds.width > bounds.height * 2)
-        // design-05…12: the pill is a quiet shortcut, drawn at the footnote's natural height — well
+        // The pill is a quiet shortcut, drawn at the footnote's natural height — well
         // under the tap floor — while the control's frame (not its ink) still spans 44pt.
         #expect(bounds.height < 40, "the drawn pill should be smaller than the tap target: \(bounds.height)")
         #expect(bounds.height >= 26, "but still a pill, not a line: \(bounds.height)")

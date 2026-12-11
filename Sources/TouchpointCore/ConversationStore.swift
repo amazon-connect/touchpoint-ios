@@ -555,7 +555,7 @@ public actor ConversationStore {
         guard let current = DeliveryState(rawValue: row.deliveryState) else {
             throw TouchpointError.malformedPayload("unknown delivery state \(row.deliveryState)")
         }
-        if current == next { return false }   // idempotent no-op (m3)
+        if current == next { return false }   // idempotent no-op
         guard current.canTransition(to: next) else {
             throw TouchpointError.malformedPayload("illegal delivery transition \(row.deliveryState) → \(next.rawValue)")
         }
@@ -605,7 +605,7 @@ public actor ConversationStore {
         var participants = (try? JSONDecoder().decode(ParticipantSet.self, from: c.participantsJSON))
         if participants == nil {
             // Fail SAFE: a corrupt blob must not read as "no agent present", because the dispatch gate
-            // dispatch gate keys off it. Reconstruct the one fact we still have from the flag.
+            // keys off it. Reconstruct the one fact we still have from the flag.
             var reconstructed = ParticipantSet()
             if c.humanAgentPresent {
                 reconstructed.join(Participant(id: "unknown-agent", role: .agent, displayName: ""))

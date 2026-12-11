@@ -86,7 +86,7 @@ public final class TouchpointVoiceModel {
     ///   - call: the call to drive. The view-owned flow asks for the microphone through the
     ///     facade's own `permissionPolicy`, so a host using this view configures the call with a
     ///     policy that allows the microphone (otherwise the call fails and the view offers Retry).
-    ///   - firstJoinTimeout: how long a call may take to connect before it is treated as failed
+    ///   - firstJoinTimeout: how long a call may take to connect before it is treated as failed.
     ///     Defaults to 30 s; not applied once the call has connected.
     public convenience init(call: TouchpointVoiceCall, firstJoinTimeout: Duration = .seconds(30)) {
         self.init(call: call, firstJoinTimeout: firstJoinTimeout, sleeper: ContinuousClockVoiceSleeper())

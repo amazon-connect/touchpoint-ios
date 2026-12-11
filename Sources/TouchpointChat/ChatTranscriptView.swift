@@ -5,12 +5,12 @@ import TouchpointCore
 import UIKit
 #endif
 
-/// Header for the chat surface. The template (design-01…03) draws controls only — restart on the
-/// leading edge, settings and close on the trailing one — and the bank dock adds a title. The bar
+/// Header for the chat surface. By default it draws controls only — restart on the
+/// leading edge, settings and close on the trailing one — and a host can add a title. The bar
 /// belongs to the SDK so the controls' labels and 44pt targets are localised and accessible without
 /// each host rebuilding them.
 public struct ChatHeader: Sendable, Equatable {
-    /// `nil` draws no heading, as the template does.
+    /// `nil`, the default, draws no heading.
     public var title: String?
     /// What the close control means. Web draws one glyph (`Close`); a host docking the panel may
     /// prefer "minimise", which is the same action with an honest name and a dash. A deviation, and
@@ -60,9 +60,9 @@ public struct TouchpointChatActions: Sendable {
     public var windowMode: TouchpointChatWindowMode?
     public var onWindowModeChange: (@MainActor (TouchpointChatWindowMode) -> Void)?
     /// Composer: the microphone slot — enter voice mode. Shown in place of send while the draft is
-    /// empty (design-01).
+    /// empty.
     public var onMicrophone: (@MainActor () -> Void)?
-    /// Under an assistant response: thumbs up / down (design-01). The host records it.
+    /// Under an assistant response: thumbs up / down. The host records it.
     public var onFeedback: (@MainActor (Message, MessageFeedback) -> Void)?
     /// The contact ended (web's `onContactEnded`): once per end, never for the end of a contact
     /// that had already ended when the view appeared, and not for the end a restart causes.
@@ -105,12 +105,12 @@ public enum MessageFeedback: Sendable, Equatable {
     case negative
 }
 
-/// The transcript (design-01…03). Every dimension comes from `TranscriptMetrics`,
+/// The transcript. Every dimension comes from `TranscriptMetrics`,
 /// which scales with the user's text size; every colour comes from the theme environment. No
 /// `UIAppearance`, no literal font sizes, no fixed heights — a fixed-height transcript is the defect
 /// scaled metrics exist to prevent, and it only shows up at accessibility text sizes.
 ///
-/// Shape, after the mobile template: the assistant speaks in plain text, full width; the customer's
+/// Shape: the assistant speaks in plain text, full width; the customer's
 /// words sit in a quiet bubble on the trailing side with a gutter; responses are separated by a
 /// generous gap, messages within one by a small one; copy and feedback hang under an assistant
 /// response; the composer is one pill. The whole thing sits on `TouchpointSurface`.
@@ -1088,7 +1088,7 @@ private extension View {
         }
     }
 }
-/// Restart · [title] · spacer · settings · close, as ghost icon buttons (design-01); with a brand
+/// Restart · [title] · spacer · settings · close, as ghost icon buttons; with a brand
 /// icon, brand · [title] · spacer · restart · settings · close (web). A control is
 /// drawn only when its handler exists.
 @MainActor
@@ -1248,7 +1248,7 @@ struct ChatHeaderBar: View {
 
 // MARK: - Rows
 
-/// One message. The assistant's words are plain, full width (design-01); the customer's sit in a
+/// One message. The assistant's words are plain, full width; the customer's sit in a
 /// quiet bubble on the trailing side behind a gutter. Delivery state is text for VoiceOver and a
 /// glyph for sighted users, never a glyph alone.
 @MainActor
@@ -1665,7 +1665,7 @@ struct DeliveryStatusRow: View {
 }
 
 /// Copy, and thumbs up / down when the host listens and the message is the assistant's
-/// (design-01): compact ghost buttons under a response. Feedback is a toggle pair — the chosen one
+/// — compact ghost buttons under a response. Feedback is a toggle pair — the chosen one
 /// reads selected and filled, its sibling outlined but still at the AA ink floor. The verdict lives
 /// in the model, so it survives the row being rebuilt as the run grows.
 @MainActor
@@ -1735,7 +1735,7 @@ enum MessageActions {
 
 // MARK: - Composer
 
-/// One pill (design-01): the field, and a trailing slot that is the microphone while there is
+/// One pill: the field, and a trailing slot that is the microphone while there is
 /// nothing to send and the send button once there is. Disabled when the contact cannot accept
 /// messages — composing while *reconnecting* is deliberately allowed, because that is what the
 /// outbox is for.

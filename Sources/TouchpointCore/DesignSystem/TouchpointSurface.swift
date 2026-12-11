@@ -4,10 +4,10 @@ import SwiftUI
 
 /// The panel every Touchpoint surface sits on. Two treatments, chosen by `theme.surface`:
 ///
-/// **Flat** (default; design-05…12, the bank journey): a solid card in `theme.background` with a
+/// **Flat** (default): a solid card in `theme.background` with a
 /// drop shadow onto the host. What a docked assistant looks like laid over an app's own screens.
 ///
-/// **Glass** (design-01…04, the vendor template; web: `Layout.tsx` + `BackgroundDecoration.tsx`):
+/// **Glass** (web: `Layout.tsx` + `BackgroundDecoration.tsx`):
 /// a translucent fill over a blurred backdrop, with depth layers that give the surface dimension
 /// even over a blank screen while staying translucent enough to read as an overlay above the host:
 ///
@@ -48,7 +48,7 @@ public struct TouchpointSurface<S: InsettableShape>: View {
         }
     }
 
-    /// The bank-journey card (design-05…12): one solid fill, lifted by a shadow. The shadow sits
+    /// The flat card: one solid fill, lifted by a shadow. The shadow sits
     /// outside the clip so it falls on the host, which is what makes the panel read as laid over the
     /// screen rather than painted onto it. Softer and lower in dark, where a black shadow on a dark
     /// host would otherwise vanish or muddy the edge.
@@ -72,7 +72,7 @@ public struct TouchpointSurface<S: InsettableShape>: View {
             .allowsHitTesting(false)
     }
 
-    /// The vendor template (design-01…04): the layered translucent panel described above.
+    /// The glass panel: the layered translucent panel described above.
     private var glass: some View {
         GeometryReader { geo in
             ZStack {

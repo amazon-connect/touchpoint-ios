@@ -93,7 +93,7 @@ struct TranscriptSnapshotTests {
         #expect(rtl > 0.5, "RTL centroid \(rtl) should sit right of centre")
     }
 
-    @Test("Asymmetric transcript (design-01): the assistant's plain text on the leading side, the customer's tinted bubble on the trailing side")
+    @Test("Asymmetric transcript: the assistant's plain text on the leading side, the customer's tinted bubble on the trailing side")
     func asymmetry() {
         let assistant = [Message(StoredMessage(clientMessageID: UUID(), serverMessageID: "s1", body: "Short reply.", direction: .inbound, participantRole: .assistant, sequence: 1, deliveryState: .delivered))]
         let customer = [Message(StoredMessage(clientMessageID: UUID(), serverMessageID: "s2", body: "Short ask.", direction: .outbound, participantRole: .customer, sequence: 2, deliveryState: .read))]
