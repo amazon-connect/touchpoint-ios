@@ -40,6 +40,7 @@ DerivedData/
 ## Local secrets and keys — never committed
 .env
 .env.local
+*.env
 *.xcconfig.local
 *.pem
 *.p8
