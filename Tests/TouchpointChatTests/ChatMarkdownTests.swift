@@ -249,7 +249,8 @@ struct ChatMarkdownTests {
     func commentsBesideTags() throws {
         #expect(plain(ChatMarkdown.parse("a<!-- c --><br>b")) == ["p:a\nb"])
         #expect(plain(ChatMarkdown.parse("a<br><!-- c -->b")) == ["p:a\nb"])
-        for source in ["a<!-- x > <script> --><b>c</b>d", "a<!-- x\ny <script> --><b>c</b>d", "a<![CDATA[ > <script> ]]><b>c</b>d"] {
+        for source in ["a<!-- x > <script> --><b>c</b>d", "a<!-- x\ny <script> --><b>c</b>d", "a<![CDATA[ > <script> ]]><b>c</b>d",
+                       "a<? <script> ?><b>c</b>d", "a<!X <script><b>c</b>d"] {
             let text = try #require(paragraph(source))
             #expect(String(text.characters) == "acd")
             #expect(intent(of: "c", in: text)?.contains(.stronglyEmphasized) == true)
@@ -257,7 +258,12 @@ struct ChatMarkdownTests {
         // The shortest comments end at once, so the script after them is still seen.
         #expect(plain(ChatMarkdown.parse("a<!--><script><!-- y -->alert(1)</script>b")) == ["p:ab"])
         #expect(plain(ChatMarkdown.parse("a<!---><script><!-- y -->alert(1)</script>b")) == ["p:ab"])
-        #expect(plain(ChatMarkdown.parse("a<!X it's><script><!-- ' -->alert(1)</script>b")) == ["p:ab"])
+    }
+
+    @Test("A combining mark after a quote or a > does not hide it")
+    func combiningMarks() {
+        #expect(plain(ChatMarkdown.parse("a<img alt='\u{0338}'><script><b title='\u{0338}'>alert(1)</script>b")) == ["p:ab"])
+        #expect(plain(ChatMarkdown.parse("a<script>\u{0338}alert(1)</script>b")) == ["p:ab"])
     }
 
     @Test("A quoted > or tag in an attribute stays inside its tag")

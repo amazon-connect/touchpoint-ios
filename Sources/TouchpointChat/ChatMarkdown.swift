@@ -153,7 +153,7 @@ enum ChatMarkdown {
             if inline.contains(.inlineHTML) {
                 // Pieces of HTML that touch (`<br><br>`, `<b><i>`) share their attributes, so
                 // Foundation hands them over as one run: read each tag in it, in order.
-                for tag in htmlTags(in: String(slice.characters)) {
+                for tag in htmlTags(in: String(String.UnicodeScalarView(slice.unicodeScalars))) {
                     if let open = dropping {
                         if tag.closing, tag.name == open { dropping = nil }
                         continue
@@ -188,10 +188,11 @@ enum ChatMarkdown {
 
     /// The tags in one inline-HTML run, in order. Comments, processing instructions, CDATA and
     /// declarations are matched too, so a `<`, `>` or quote inside one is never read as a tag; they
-    /// yield nothing. A quoted `>` stays inside its tag.
+    /// yield nothing. A quoted `>` stays inside its tag. Matched by Unicode scalar, as the parser
+    /// reads it: a combining mark after a quote or a `>` must not hide that character.
     static func htmlTags(in raw: String) -> [HTMLTag] {
         let construct = #/<!---?>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/#
-        return raw.matches(of: construct).compactMap { match in
+        return raw.matches(of: construct.matchingSemantics(.unicodeScalar)).compactMap { match in
             guard let name = match.output.2 else { return nil }
             return HTMLTag(name: String(name), closing: match.output.1?.isEmpty == false,
                            attributes: String(match.output.3 ?? ""))
@@ -207,12 +208,12 @@ enum ChatMarkdown {
         init(name: String, closing: Bool, attributes: String) {
             self.closing = closing
             self.name = name.lowercased()
-            if let hrefPattern = try? Regex(#"(?i)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#),
-               let h = attributes.firstMatch(of: hrefPattern) {
-                href = (h.output[1].substring ?? h.output[2].substring ?? h.output[3].substring).map(String.init)
-            } else {
+            guard self.name == "a",
+                  let h = attributes.firstMatch(of: #/(?i)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/#) else {
                 href = nil
+                return
             }
+            href = (h.output.1 ?? h.output.2 ?? h.output.3).map(String.init)
         }
     }
 
