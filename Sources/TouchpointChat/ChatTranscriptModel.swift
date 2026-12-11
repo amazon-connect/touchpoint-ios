@@ -33,8 +33,8 @@ enum TranscriptLayout {
     }
 
     /// Whether the welcome layout is used at all. Not in the phone's bottom-half dock: web has no
-    /// half-height panel on a phone (its `half` covers the screen below 768px), so the design file
-    /// decides there, and it centres no welcome group in a half-height dock. The tablet's
+    /// half-height panel on a phone (its `half` covers the screen below 768px), so iOS draws no
+    /// centred welcome group in a half-height dock. The tablet's
     /// right-half panel and the full and mini windows keep it.
     package static func showsWelcomeScreen(enabled: Bool, isBottomDock: Bool) -> Bool {
         enabled && !isBottomDock

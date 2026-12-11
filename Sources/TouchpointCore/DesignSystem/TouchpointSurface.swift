@@ -4,10 +4,10 @@ import SwiftUI
 
 /// The panel every Touchpoint surface sits on. Two treatments, chosen by `theme.surface`:
 ///
-/// **Flat** (default): a solid card in `theme.background` with a
+/// **Flat**: a solid card in `theme.background` with a
 /// drop shadow onto the host. What a docked assistant looks like laid over an app's own screens.
 ///
-/// **Glass** (web: `Layout.tsx` + `BackgroundDecoration.tsx`):
+/// **Glass** (default; web: `Layout.tsx` + `BackgroundDecoration.tsx`):
 /// a translucent fill over a blurred backdrop, with depth layers that give the surface dimension
 /// even over a blank screen while staying translucent enough to read as an overlay above the host:
 ///

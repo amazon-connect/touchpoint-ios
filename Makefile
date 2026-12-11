@@ -25,7 +25,7 @@ SCHEME       ?= Touchpoint-Package
 
 .PHONY: check check-clt precommit build test build-ios lint scan graph privacy strings symbols scripts hooks clean pins demo demo-project declarations version api
 
-# The app-build gate runs only when the sample app's build check exists.
+# The app-build gate is wired in with the sample app; this tree has none yet.
 DEMO_GATE := $(if $(wildcard Scripts/check-demo-builds.sh),demo,)
 
 check: version build test lint scan graph privacy declarations strings symbols scripts pins $(DEMO_GATE)

@@ -68,7 +68,7 @@ mkdir -p "$WORK/selfskip" && (cd "$WORK/selfskip" && git init -q) && \
     printf 'self\tselfskip-marker\n# selfskip-marker\n' > "$WORK/selfskip/patterns.txt"
 expect_pass "D2s a tree scan skips the pattern file itself" env TP_SCAN_ROOT="$WORK/selfskip" TP_SCAN_PATTERNS="$WORK/selfskip/patterns.txt" sh "$S/scan-secrets.sh"
 printf 'selfskip-marker\n' > "$WORK/selfskip/leak.txt"
-expect_fail "secret-scan: self" "D2t the same tree scan still finds the pattern in another file" env TP_SCAN_ROOT="$WORK/selfskip" TP_SCAN_PATTERNS="$WORK/selfskip/patterns.txt" sh "$S/scan-secrets.sh"
+expect_fail "leak.txt:1: secret-scan: self" "D2t the same tree scan still finds the pattern in another file" env TP_SCAN_ROOT="$WORK/selfskip" TP_SCAN_PATTERNS="$WORK/selfskip/patterns.txt" sh "$S/scan-secrets.sh"
 expect_exit 2 "D2m a named pattern file that is missing is an error" env TP_SCAN_PATTERNS="$WORK/no-such-patterns.txt" sh "$S/scan-secrets.sh" "$F/scan/clean.txt"
 printf 'broken\t(unclosed\n' > "$WORK/bad-patterns.txt"
 expect_exit 2 "D2r a pattern file with an invalid regex is an error, not a finding" env TP_SCAN_PATTERNS="$WORK/bad-patterns.txt" sh "$S/scan-secrets.sh" "$F/scan/clean.txt"

@@ -63,7 +63,7 @@ struct WebParityMetricsTests {
     @Test("Typography is web's point sizes, all regular")
     func typography() {
         // Web: text-base 16/24 bodies and composer, text-sm 14/20, text-xs 12/16 status and
-        // badges, text-lg 18/28 greeting, text-xl 20/28 titles (the catalogue's typography section).
+        // badges, text-lg 18/28 greeting, text-xl 20/28 titles.
         #expect(m.bodyFont == .system(size: 16))
         #expect(m.smallFont == .system(size: 14))
         #expect(m.captionFont == .system(size: 12))

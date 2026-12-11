@@ -5,7 +5,7 @@ import TouchpointCore
 
 /// The floating voice rail and the speaking signal that drives its
 /// ripple.
-// Serialized: the rail renders the SDK surface, and with `.glass` restored as the default that
+// Serialized: the rail renders the SDK surface, and with `.glass` as the default that
 // draws a system material and the shared noise tile. Rendering those from several tests at once
 // segfaults under Swift Testing's parallel execution — the other voice suites are serialized for
 // the same reason.

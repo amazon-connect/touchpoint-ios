@@ -5,7 +5,7 @@ import TouchpointCore
 @testable import TouchpointChat
 
 /// Tablets / wide layouts. The width thresholds are pure and tested here; the layout
-/// they drive is checked on the simulator by the integrator. Breakpoints are web's:
+/// they drive is checked on a simulator. Breakpoints are web's:
 /// 768, 1280, the 640 content cap, the 632 half-panel.
 @Suite("Tablet and wide layouts")
 struct WideLayoutTests {

@@ -5,7 +5,7 @@ import TouchpointCore
 @testable import TouchpointChat
 
 /// Customization options. The decisions are pure and tested here; the rendering they
-/// drive is checked on the simulator by the integrator. References are to the web SDK's
+/// drive is checked on a simulator. References are to the web SDK's
 /// `interface.ts`.
 @Suite("Customization options")
 struct ChatOptionsTests {

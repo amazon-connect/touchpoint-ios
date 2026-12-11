@@ -156,8 +156,8 @@ struct ConversationParitySessionTests {
         await session.end()
     }
 
-    // Sent as the connection comes up, so it races the connect's own flush — the case that once
-    // failed it unsent (two outbox reads, the row appended between them, looked unreadable).
+    // Sent as the connection comes up, so it races the connect's own flush — the race where the
+    // row is appended between two outbox reads.
     @Test("A choice too large for an interactive response goes as its text instead of failing")
     func oversizedChoiceFallsBack() async throws {
         let (session, driver) = try await connected()
