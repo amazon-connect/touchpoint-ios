@@ -93,13 +93,16 @@ extension LiveSyncStubBackedSuites {
             let first = try #require(await transports.waitFor(1)); first.opened()
             #expect(await eventually { idle.pending == 1 })              // the stale watch is armed
             first.frame(TestSecrets.keyFrame(TestSecrets.keyA, conversationId: "another-conversation"))
-            try? await Task.sleep(for: .milliseconds(30))
+            first.frame(TestSecrets.keyFrame(TestSecrets.keyA))
+            #expect(await eventually { client.sessionKey == TestSecrets.keyA })   // both frames were read
             #expect(idle.pending == 1, "a key frame must not disarm the stale-contact watch")
             idle.fire()
             #expect(await eventually { client.contactMayBeStale })
+            StubURLProtocol.script([StubURLProtocol.Stub(statusCode: 200, body: TestSecrets.ticketBody(TestSecrets.ticketA))],
+                                   forPathSuffix: "/reconnect-ticket")
             first.end(error: .socketFailure(description: "dropped"))
             let second = try #require(await transports.waitFor(2)); second.opened()
-            second.frame(TestSecrets.keyFrame(TestSecrets.keyA, conversationId: "another-conversation"))
+            second.frame(TestSecrets.keyFrame(TestSecrets.keyA))
             second.end(error: .socketFailure(description: "dropped"))
             #expect(await eventually { clock.slept.count >= 2 })
             #expect(clock.slept[1] > clock.slept[0], "a key frame must not reset the backoff: \(clock.slept)")
@@ -227,6 +230,54 @@ extension LiveSyncStubBackedSuites {
             try? await Task.sleep(for: .milliseconds(30))
             #expect(client.sessionKey == nil)
             #expect(await keychain.string(item) == nil)
+        }
+
+        @Test("A key or a clear that lands while the store is being read wins over what the read returns")
+        func loadRace() async throws {
+            StubURLProtocol.reset()
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            let stored = #"{"sessionKey":"\#(TestSecrets.keyA)","savedAt":\#(now.timeIntervalSinceReferenceDate)}"#
+            for lands in ["key", "clear"] {
+                let keychain = FakeKeychain([item: stored])
+                await keychain.holdNextRead()
+                let client = try makeTestClient(sessionKeyStore: keychain, now: { now })
+                let load = Task { await client.loadSessionKeyForTesting() }
+                #expect(await eventually { await keychain.readIsHeld })
+                if lands == "key" {
+                    #expect(client.consumeSessionKeyFrame(TestSecrets.keyFrame(TestSecrets.keyB)))
+                } else {
+                    await client.teardown()
+                }
+                await keychain.releaseRead()
+                await load.value
+                await client.settleSessionKeyStoreForTesting()
+                #expect(client.sessionKey == (lands == "key" ? TestSecrets.keyB : nil), "\(lands)")
+                if lands == "clear" { #expect(await keychain.items[item] == nil) }
+            }
+        }
+
+        @Test("A stored item that is not a record is deleted, not used")
+        func unreadableRecord() async throws {
+            StubURLProtocol.reset()
+            let keychain = FakeKeychain([item: "not json"])
+            let client = try makeTestClient(sessionKeyStore: keychain)
+            await client.loadSessionKeyForTesting()
+            await client.settleSessionKeyStoreForTesting()
+            #expect(client.sessionKey == nil)
+            #expect(await keychain.items[item] == nil)
+        }
+
+        @Test("A key that arrives as the client disconnects is still taken: the service counts it delivered")
+        func keyOnStoppingLoop() async throws {
+            StubURLProtocol.reset()
+            let transports = FakeTransportFactory()
+            let client = try makeTestClient(transports: transports)
+            client.connect()
+            let t = try #require(await transports.waitFor(1)); t.opened()
+            #expect(await eventually { client.connectionState == .connected })
+            t.frame(TestSecrets.keyFrame(TestSecrets.keyA))
+            client.disconnect()
+            #expect(await eventually { client.sessionKey == TestSecrets.keyA })
         }
 
         @Test("The key never shows in a description of the client's state")

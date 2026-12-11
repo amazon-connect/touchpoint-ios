@@ -276,7 +276,7 @@ public final class LiveSyncClient: LiveSyncControl {
     ///
     /// The SDK presents it itself on every request it makes. Read it only to present it on a Live
     /// Sync request your app sends on its own — a Live Sync Script step, as the `nlx-session-key`
-    /// header — because once a conversation has a key the service refuses such requests without it.
+    /// header — because once a conversation has a key the service may refuse such requests without it.
     /// It is a bearer secret for the conversation: never log it, put it in a URL, or send it anywhere
     /// but the Live Sync API.
     public var sessionKey: String? { sessionKeys.current }
@@ -296,6 +296,26 @@ public final class LiveSyncClient: LiveSyncControl {
     /// Set by the idle guard before it closes the socket: the loop reconnects at once rather than
     /// treating a deliberate close as a failure to back off from.
     private var idleReconnectPending = false
+
+    /// Counts opened sockets. A context post belongs to the connection it was scheduled on and is
+    /// dropped, not sent, once that connection has ended.
+    private var connectionID = 0
+    /// Whether the socket being opened, and the one open now, were opened with a reconnect ticket.
+    private var nextConnectionUsesTicket = false
+    private var connectionUsesTicket = false
+    /// While a fresh connection waits for its session key, context posts wait for this. It ends when
+    /// the key arrives, after ``keyWait``, or with the connection.
+    private var keyHold: Task<Void, Never>?
+    /// How long a fresh connection waits for its key. The service pushes it shortly after the socket
+    /// opens, retrying for about two seconds.
+    static let keyWait: Duration = .milliseconds(2500)
+    /// Consecutive 404s from the reconnect-ticket route.
+    private var ticketNotFoundStreak = 0
+    /// Set when a newer client for the same conversation took over. This client stays stopped while
+    /// that one runs, even if asked to connect.
+    private var wasSuperseded = false
+    /// Whether the socket loop is running (connecting, connected or retrying).
+    var isRunning: Bool { socketLoop != nil }
 
     /// After ``teardown()`` the client is finished: the contact has ended and nothing may reconnect.
     public private(set) var isTornDown = false
@@ -406,8 +426,8 @@ public final class LiveSyncClient: LiveSyncControl {
         self.registry = registry
         self.keyWaitClock = keyWaitClock
         conversationScope = "\(configuration.apiHost)|\(configuration.conversationId)"
-        sessionKeys = LiveSyncSessionKey(conversationId: configuration.conversationId, scope: conversationScope,
-                                         store: sessionKeyStore, registry: registry, now: now)
+        sessionKeys = registry.sessionKey(for: conversationScope, conversationId: configuration.conversationId,
+                                          store: sessionKeyStore, now: now)
         self.consent = consent
         self.reconnection = reconnection
         self.urlSession = urlSession
@@ -458,6 +478,8 @@ public final class LiveSyncClient: LiveSyncControl {
     public func enterForeground() {
         guard !isTornDown, resumeOnForeground else { return }
         resumeOnForeground = false
+        // A newer client took the conversation while this one was in the background: it keeps it.
+        if let owner = registry.owner(of: conversationScope), owner !== self, owner.isRunning { return }
         connect()
     }
 
@@ -477,8 +499,15 @@ public final class LiveSyncClient: LiveSyncControl {
 
     /// Opens the action socket. Does nothing when already connecting or connected, or after
     /// ``teardown()``.
+    ///
+    /// One client runs a conversation at a time in a process: connecting a client stops any other
+    /// client for the same contact, which reports
+    /// ``LiveSyncError/invalidConfiguration(_:)``. A client stopped that way stays stopped while
+    /// the newer one runs.
     public func connect() {
         guard socketLoop == nil, !isTornDown else { return }
+        if wasSuperseded, let owner = registry.owner(of: conversationScope), owner !== self, owner.isRunning { return }
+        wasSuperseded = false
         loopGeneration &+= 1
         let generation = loopGeneration
         // The loop holds `self` weakly *between* events, not for its whole life: an `await
@@ -487,6 +516,17 @@ public final class LiveSyncClient: LiveSyncControl {
         socketLoop = Task { [weak self] in
             await LiveSyncClient.runSocketLoop(weak: WeakClient(self, generation: generation), generation: generation)
         }
+        // Running first, then the claim: a host that reconnects the client it replaced from inside the
+        // callbacks below finds this one running, and its `connect()` does nothing.
+        if let previous = registry.claim(conversationScope, by: self), previous.isRunning { previous.supersede() }
+    }
+
+    /// A newer client for this conversation took over.
+    private func supersede() {
+        wasSuperseded = true
+        resumeOnForeground = false
+        disconnect()
+        report(.invalidConfiguration("another Live Sync client for this conversation took over"))
     }
 
     /// `self` as the loop sees it: re-resolved at every step, so a deallocated client ends the loop.
@@ -500,7 +540,24 @@ public final class LiveSyncClient: LiveSyncControl {
         func request(attempt: inout Int) async -> URLRequest? {
             guard let c = client else { stopped = true; return nil }
             do {
-                return try await c.makeSocketRequest()
+                // While a session key is held this is a reconnect, and a fresh single-use ticket goes
+                // with it: without one the service would spend a spare key on this connection.
+                await c.sessionKeys.load()
+                var ticket: String?
+                if let key = c.sessionKeys.current {
+                    switch try await c.reconnectTicket(presenting: key) {
+                    case .ticket(let value): ticket = value
+                    case .none: break
+                    case .cancelled: stopped = true; return nil
+                    case .retryLater:
+                        if !(await c.backOff(attempt: &attempt)) { stopped = true }
+                        return nil
+                    }
+                }
+                guard !Task.isCancelled else { stopped = true; return nil }
+                let request = try await c.makeSocketRequest(ticket: ticket)
+                c.nextConnectionUsesTicket = ticket != nil
+                return request
             } catch let error as LiveSyncError {
                 guard let c = client else { stopped = true; return nil }
                 c.report(error)
@@ -539,16 +596,33 @@ public final class LiveSyncClient: LiveSyncControl {
             // must not overwrite what the new one has established.
             guard c.loopGeneration == generation else { return false }
             c.isConnected = false
+            c.cancelKeyHold()
             c.stopIdleGuard()
             c.stopStaleWatch()
             if !Task.isCancelled, let error = transport.terminationError {
                 c.report(error)
-                // A refused handshake means the key is dead: invalidate before the retry so the
-                // next attempt vends afresh instead of retrying a revoked key for ever.
-                if case .httpFailure(let status, _) = error, status == 401 || status == 403 { c.authFailed = true }
+                if case .httpFailure(let status, _) = error {
+                    // A 401 means the API key is dead: invalidate before the retry so the next attempt
+                    // vends afresh instead of retrying a revoked key for ever.
+                    if status == 401 { c.authFailed = true }
+                    // A 403 answers a bad API key, a bad session key and a conversation the service
+                    // does not know (yet) alike. Refresh the API key once and retry at once; after
+                    // that, back off without refreshing until a socket opens again, so a refusal that
+                    // a fresh key cannot fix never hammers the host's backend.
+                    if status == 403, !handshakeRefreshed {
+                        handshakeRefreshed = true
+                        c.authFailed = true
+                        retryAtOnce = true
+                    }
+                }
             }
             return true
         }
+
+        /// Whether a refused handshake has had its one API-key refresh since a socket last opened.
+        var handshakeRefreshed = false
+        /// Set when the next attempt should not wait out a backoff.
+        var retryAtOnce = false
 
         func backOff(attempt: inout Int) async -> Bool {
             guard let c = client, c.loopGeneration == generation else { return false }
@@ -564,6 +638,8 @@ public final class LiveSyncClient: LiveSyncControl {
     public func disconnect() {
         socketLoop?.cancel()
         socketLoop = nil
+        registry.release(conversationScope, by: self)
+        cancelKeyHold()
         contextPost?.cancel()
         contextPost = nil
         stopIdleGuard()
@@ -583,11 +659,12 @@ public final class LiveSyncClient: LiveSyncControl {
         // running — and counted, like a cancel. Done before `onAction` is cleared; `onError` stays
         // live through teardown, so the host still hears the decline.
         declinePendingConfirmation()
+        // The contact has ended: its session key goes with it, from memory and the store, unless a
+        // newer client for the same conversation is running on it. A `disconnect()` keeps it,
+        // because a client is also closed to be replaced by another for the same conversation.
+        let anotherClientRuns = registry.owner(of: conversationScope).map { $0 !== self && $0.isRunning } ?? false
         disconnect()
-        // The contact has ended: its session key goes with it, from memory and the store. A
-        // `disconnect()` keeps it, because a client is also closed to be replaced by another for the
-        // same conversation.
-        sessionKeys.clear()
+        if !anotherClientRuns { sessionKeys.clear() }
         advertisedContext = LiveSyncContext()
         hasContextToSend = false
         onAction = nil
@@ -692,9 +769,13 @@ public final class LiveSyncClient: LiveSyncControl {
                 guard let c = weak.client else { transport.close(); return }
                 switch event {
                 case .opened:
+                    weak.handshakeRefreshed = false
+                    c.connectionID &+= 1
+                    c.connectionUsesTicket = c.nextConnectionUsesTicket
                     c.isConnected = true
                     c.hasReceivedFrame = false
                     c.connectionState = .connected
+                    c.startKeyHoldIfNeeded()
                     c.scheduleContextPost()
                     c.restartIdleGuard()
                 case .text(let text):
@@ -715,6 +796,10 @@ public final class LiveSyncClient: LiveSyncControl {
             if let c = weak.client, c.authFailed {
                 c.authFailed = false
                 await c.credentials.invalidateLiveSyncCredentials()
+            }
+            if weak.retryAtOnce {
+                weak.retryAtOnce = false
+                continue
             }
             if let c = weak.client, c.idleReconnectPending {
                 // The idle guard closed a healthy-looking socket on purpose; reconnect straight away.
@@ -749,10 +834,10 @@ public final class LiveSyncClient: LiveSyncControl {
         return !Task.isCancelled
     }
 
-    func makeSocketRequest() async throws -> URLRequest {
+    func makeSocketRequest(ticket: String? = nil) async throws -> URLRequest {
         let creds = try await vendCredentials()
         try configuration.validate(credentials: creds)
-        var request = URLRequest(url: try configuration.socketURL(credentials: creds))
+        var request = URLRequest(url: try configuration.socketURL(credentials: creds, ticket: ticket))
         // `Sec-WebSocket-*` headers are owned by URLSession and must not be set here. No `Origin`:
         // the backend does not require one.
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
@@ -802,17 +887,17 @@ public final class LiveSyncClient: LiveSyncControl {
         // cannot land out of order and leave the older one owning the 300 s lease. The caller still
         // hears this post's outcome.
         let previous = contextPost
+        let connection = connectionID
         let post = Task { @MainActor [weak self] () throws -> Void in
             await previous?.value                         // a superseded post finishes or is cancelled first
             guard let self else { return }
             do {
-                try await self.postContext()
-                self.armStaleWatch()
-            } catch let error as LiveSyncError {
-                if case .httpFailure(let status, _) = error, status == 401 || status == 403 {
-                    self.authFailed = true
-                    self.socketHolder.closeCurrent()
+                if try await self.postContext(forConnection: connection) {
+                    self.authFailures = 0
+                    self.armStaleWatch()
                 }
+            } catch let error as LiveSyncError {
+                self.contextRefused(error, connection: connection)
                 throw error
             }
         }
@@ -851,34 +936,63 @@ public final class LiveSyncClient: LiveSyncControl {
     private func scheduleContextPost() {
         guard hasContextToSend, consentAllowsPosting() else { return }
         let previous = contextPost
+        let connection = connectionID
         contextPost = Task { @MainActor [weak self] in
             await previous?.value                         // serialised behind any in-flight post
-            await self?.sendPendingContext()
+            await self?.sendPendingContext(connection: connection)
         }
     }
 
-    private func sendPendingContext() async {
+    private func sendPendingContext(connection: Int) async {
         guard hasContextToSend, consentAllowsPosting() else { return }
         do {
-            try await postContext()
-            authFailures = 0 // a POST succeeded: clear the context-refusal floor
-            armStaleWatch()
+            if try await postContext(forConnection: connection) {
+                authFailures = 0 // a POST succeeded: clear the context-refusal floor
+                armStaleWatch()
+            }
         } catch is CancellationError {
             return
         } catch let error as LiveSyncError {
             report(error)
-            // The key was refused: rotated or revoked. Mark it so the running loop invalidates and
-            // backs off in place — restarting the loop here reset the attempt counter and could spin
-            // against a backend that keeps refusing. Count the refusal so the backoff grows even
-            // when a frame on the just-opened socket reset `attempt`.
-            if case .httpFailure(let status, _) = error, status == 401 || status == 403 {
-                authFailed = true
-                authFailures += 1
-                socketHolder.closeCurrent()      // ends the stream; the loop handles the rest
-            }
+            contextRefused(error, connection: connection)
         } catch {
             report(.requestFailed(description: LiveSyncError.describe(error)))
         }
+    }
+
+    /// Posts the context on `connection`: after its key hold, and only while it is still the open
+    /// connection — a post for one that ended is dropped, and the context is replayed on the next.
+    /// Returns whether it was sent. A 403 is answered once: sent again with the session key if that
+    /// arrived while the post was on its way, otherwise after one API-key refresh.
+    private func postContext(forConnection connection: Int) async throws -> Bool {
+        if let hold = keyHold { await hold.value }
+        guard isCurrent(connection) else { return false }
+        let sentKey = sessionKeys.current
+        do {
+            return try await postContext()
+        } catch let error as LiveSyncError {
+            guard case .httpFailure(403, _) = error, isCurrent(connection) else { throw error }
+            if sentKey != nil || sessionKeys.current == nil {
+                await credentials.invalidateLiveSyncCredentials()
+            }
+            guard isCurrent(connection) else { return false }
+            return try await postContext()
+        }
+    }
+
+    private func isCurrent(_ connection: Int) -> Bool { !isTornDown && isConnected && connectionID == connection }
+
+    /// A context post was refused for good. Only for the connection still open: a refusal on one
+    /// that ended says nothing about the next.
+    private func contextRefused(_ error: LiveSyncError, connection: Int) {
+        guard case .httpFailure(let status, _) = error, status == 401 || status == 403, isCurrent(connection) else { return }
+        // A 401: the running loop invalidates the key and backs off in place — restarting the loop
+        // here reset the attempt counter and could spin against a backend that keeps refusing. A 403
+        // has had its one refresh already. Either way the refusal is counted so the backoff grows
+        // even when a frame on the just-opened socket reset `attempt`.
+        if status == 401 { authFailed = true }
+        authFailures += 1
+        socketHolder.closeCurrent()      // ends the stream; the loop handles the rest
     }
 
     /// The context request: `POST /nlu/c/<deploymentKey>/connect-<language>/context`, authenticated
@@ -900,11 +1014,14 @@ public final class LiveSyncClient: LiveSyncControl {
         return request
     }
 
-    func postContext() async throws {
+    /// One context request. Returns `false` when consent changed while the credentials were fetched
+    /// and nothing was sent.
+    @discardableResult
+    func postContext() async throws -> Bool {
         let request = try await makeContextRequest()
         // The decision can change while the credentials were being fetched; the consent gate is checked at the
         // last moment before anything leaves the device, not only at the call site.
-        guard consent == .granted else { return }
+        guard consent == .granted else { return false }
         try Task.checkCancellation()
 
         let data: Data
@@ -926,6 +1043,7 @@ public final class LiveSyncClient: LiveSyncControl {
                 responseBody: String(data: data, encoding: .utf8)
             )
         }
+        return true
     }
 
     /// The context request body: `{ conversationId, context: { "nlx:vpContext": … } }`.
@@ -962,6 +1080,7 @@ public final class LiveSyncClient: LiveSyncControl {
               let key = frame["sessionKey"] as? String, LiveSyncSessionKey.isWellFormed(key) else { return true }
         sessionKeys.put(key)
         registry.noteKey(from: configuration.apiHost)
+        cancelKeyHold()
         return true
     }
 
@@ -969,6 +1088,141 @@ public final class LiveSyncClient: LiveSyncControl {
 
     /// Tests: read the stored key now rather than at the next connection.
     func loadSessionKeyForTesting() async { await sessionKeys.load() }
+
+    /// Tests: wait for the Keychain writes and deletes asked for so far.
+    func settleSessionKeyStoreForTesting() async { await sessionKeys.settle() }
+
+    /// A connection opened without a ticket is issued a key, pushed shortly after the socket opens.
+    /// Context posted before it arrives would be refused (or, short of enforcement, logged as a
+    /// would-be refusal), so posts wait for it — unless this service has already shown it issues
+    /// none.
+    private func startKeyHoldIfNeeded() {
+        cancelKeyHold()
+        guard !connectionUsesTicket, sessionKeys.current == nil,
+              !registry.expectsNoKey(from: configuration.apiHost) else { return }
+        let connection = connectionID
+        keyHold = Task { @MainActor [weak self, keyWaitClock] in
+            do { try await keyWaitClock.sleep(for: Self.keyWait) } catch { return }
+            guard let self, !Task.isCancelled, self.isCurrent(connection), self.sessionKeys.current == nil else { return }
+            self.registry.noteNoKey(from: self.configuration.apiHost)
+        }
+    }
+
+    private func cancelKeyHold() {
+        keyHold?.cancel()
+        keyHold = nil
+    }
+
+    enum TicketOutcome: Equatable {
+        /// Connect with this ticket.
+        case ticket(String)
+        /// The key was dropped: connect without a ticket.
+        case none
+        /// A passing failure, already reported: back off, keep the key, ask again next attempt.
+        case retryLater
+        /// The client stopped meanwhile.
+        case cancelled
+    }
+
+    /// Exchanges the session key for a single-use reconnect ticket:
+    /// `POST /nlu/c/<deploymentKey>/connect-<language>/reconnect-ticket` with `{conversationId}`.
+    ///
+    /// - A 403 refreshes the API key once and asks again; a second one means the service no longer
+    ///   takes this key, which is dropped.
+    /// - A 400 or an unreadable answer is asked again once, then the key is dropped: neither heals.
+    /// - A 404 backs off; a second in a row drops the key (a service without the route).
+    /// - 429, 5xx and network failures back off and keep the key.
+    ///
+    /// Nothing reported carries the response body: the success body is the ticket.
+    func reconnectTicket(presenting key: String) async throws -> TicketOutcome {
+        var refreshed = false, retried = false
+        while true {
+            switch try await sendTicketRequest(presenting: key) {
+            case .ticket(let value):
+                ticketNotFoundStreak = 0
+                return .ticket(value)
+            case .cancelled:
+                return .cancelled
+            case .status(403):
+                ticketNotFoundStreak = 0
+                if !refreshed {
+                    refreshed = true
+                    await credentials.invalidateLiveSyncCredentials()
+                    continue
+                }
+                return dropSessionKey(.httpFailure(statusCode: 403, responseBody: nil))
+            case .status(404):
+                ticketNotFoundStreak += 1
+                guard ticketNotFoundStreak >= 2 else {
+                    report(.httpFailure(statusCode: 404, responseBody: nil))
+                    return .retryLater
+                }
+                ticketNotFoundStreak = 0
+                return dropSessionKey(.httpFailure(statusCode: 404, responseBody: nil))
+            case .status(400), .malformed:
+                ticketNotFoundStreak = 0
+                if !retried {
+                    retried = true
+                    continue
+                }
+                return dropSessionKey(.requestFailed(description: "the reconnect ticket request was not accepted"))
+            case .status(let status):
+                ticketNotFoundStreak = 0
+                report(.httpFailure(statusCode: status, responseBody: nil))
+                return .retryLater
+            case .failed(let error):
+                report(error)
+                return .retryLater
+            }
+        }
+    }
+
+    private enum TicketResponse {
+        case ticket(String), status(Int), malformed, failed(LiveSyncError), cancelled
+    }
+
+    private func sendTicketRequest(presenting key: String) async throws -> TicketResponse {
+        let creds: LiveSyncCredentials
+        do {
+            creds = try await vendCredentials()
+            try configuration.validate(credentials: creds)
+        } catch let error as LiveSyncError {
+            if case .invalidConfiguration = error { throw error }     // cannot heal by waiting
+            return Task.isCancelled ? .cancelled : .failed(error)
+        }
+        var request = URLRequest(url: try configuration.reconnectTicketURL(credentials: creds))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(creds.apiKey, forHTTPHeaderField: "nlx-api-key")
+        request.setValue(key, forHTTPHeaderField: "nlx-session-key")
+        if let userAgent = configuration.userAgent {
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        }
+        request.httpBody = try? JSONEncoder().encode(["conversationId": configuration.conversationId])
+        guard !Task.isCancelled else { return .cancelled }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await urlSession.data(for: request)
+        } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return .cancelled }
+            return .failed(.requestFailed(description: LiveSyncError.describe(error)))
+        }
+        guard !Task.isCancelled else { return .cancelled }
+        guard let http = response as? HTTPURLResponse else { return .malformed }
+        guard http.statusCode == 200 else { return .status(http.statusCode) }
+        guard let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let ticket = body["ticket"] as? String, LiveSyncSessionKey.isWellFormed(ticket) else { return .malformed }
+        return .ticket(ticket)
+    }
+
+    /// The service no longer takes this key: forget it and connect without a ticket, which lets the
+    /// service issue another.
+    private func dropSessionKey(_ reason: LiveSyncError) -> TicketOutcome {
+        sessionKeys.clear()
+        report(reason)
+        return .none
+    }
 
     // MARK: - Invocations
 

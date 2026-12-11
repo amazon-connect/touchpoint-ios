@@ -64,6 +64,7 @@ PATTERNS = [
     ("AWS session token",   re.compile(r'\baws_session_token\s*[:=]\s*[\'"]?[0-9A-Za-z/+=]{20,}', re.I)),
     ("AWS account id",      re.compile(r'\barn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:\d{12}\b|\b(?:account[_ -]?id|accountId)\W{0,6}\d{12}\b|\b(?:AWS\s+)?account\W{1,6}\d{12}\b', re.I)),
     ("Live Sync api key",   re.compile(r'(?i)\b(nlx-api-key|nlx_api_key|apiKey|api_key|deploymentKey)\b\s*[:=]\s*[\'"]?[A-Za-z0-9_\-]{16,}')),
+    ("Live Sync session key", re.compile(r'(?i)\b(nlx-session-key|sessionKey|session_key|ticket)\b\s*[:=]\s*[\'"]?[A-Za-z0-9_\-]{32,}')),
     ("private key block",   re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----')),
     ("bearer token",        re.compile(r'(?i)\bbearer\s+[A-Za-z0-9\-_.=]{24,}')),
 ]

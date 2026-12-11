@@ -224,8 +224,19 @@ actor FakeKeychain: KeychainStore {
 
     func failNextReads(_ n: Int) { failingReads = n }
 
+    private var heldRead: CheckedContinuation<Void, Never>?
+    private var holdNext = false
+    /// The next read waits until `releaseRead()`, so a test can act while it is in flight.
+    func holdNextRead() { holdNext = true }
+    func releaseRead() { heldRead?.resume(); heldRead = nil }
+    var readIsHeld: Bool { heldRead != nil }
+
     func get(_ key: String) async throws -> Data? {
         reads += 1
+        if holdNext {
+            holdNext = false
+            await withCheckedContinuation { heldRead = $0 }
+        }
         if failingReads > 0 { failingReads -= 1; throw TouchpointError.persistenceFailure("errSecInteractionNotAllowed") }
         return items[key]
     }

@@ -57,7 +57,7 @@ expect_pass "C8 scaled metrics pass"             sh "$S/lint.sh" "$F/lint/scaled
 
 echo "scan-secrets.sh (secret-scan)"
 expect_pass "D1 clean fixture passes"                sh "$S/scan-secrets.sh" "$F/scan/clean.txt"
-expect_count 8 "secret-scan: " "D2 must-fail fixture: all 8 findings" sh "$S/scan-secrets.sh" "$F/scan/must-fail.txt"
+expect_count 9 "secret-scan: " "D2 must-fail fixture: all 9 findings" sh "$S/scan-secrets.sh" "$F/scan/must-fail.txt"
 # An extra pattern file adds rules; without it the same text is clean.
 printf 'example host\texample-private\\.test\n' > "$WORK/extra-patterns.txt"
 printf 'see https://wiki.example-private.test/page\n' > "$WORK/extra-fixture.txt"

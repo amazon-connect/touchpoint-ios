@@ -10,6 +10,8 @@ final class StubURLProtocol: URLProtocol {
         var nonHTTP: Bool = false
         /// Fail the request with this error instead of answering (a network failure).
         var failure: URLError.Code?
+        /// Answer only after this long, so a test can act while the request is in flight.
+        var delay: Duration?
     }
 
     private final class State: @unchecked Sendable {
@@ -84,6 +86,12 @@ final class StubURLProtocol: URLProtocol {
             captured.httpBody = Data(reading: stream)
         }
         let stub = Self.state.record(captured)
+        guard let delay = stub.delay else { answer(stub); return }
+        let seconds = Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [self] in answer(stub) }
+    }
+
+    private func answer(_ stub: Stub) {
         if let failure = stub.failure {
             client?.urlProtocol(self, didFailWithError: URLError(failure))
             return
