@@ -12,6 +12,8 @@ final class StubURLProtocol: URLProtocol {
         var failure: URLError.Code?
         /// Answer only after this long, so a test can act while the request is in flight.
         var delay: Duration?
+        /// Answer only once this gate opens, so a test decides exactly when the request completes.
+        var gate: StubGate?
     }
 
     private final class State: @unchecked Sendable {
@@ -86,12 +88,23 @@ final class StubURLProtocol: URLProtocol {
             captured.httpBody = Data(reading: stream)
         }
         let stub = Self.state.record(captured)
+        if let gate = stub.gate {
+            // URLProtocol is not Sendable; the gate only hands the answer back once, as asyncAfter does.
+            nonisolated(unsafe) let protocolInstance = self
+            gate.whenOpen { protocolInstance.answer(stub) }
+            return
+        }
         guard let delay = stub.delay else { answer(stub); return }
         let seconds = Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [self] in answer(stub) }
     }
 
+    private let stopped = NSLock()
+    private var isStopped = false
+
     private func answer(_ stub: Stub) {
+        // A request URLSession already gave up on (cancelled) must not be answered.
+        guard stopped.withLock({ !isStopped }) else { return }
         if let failure = stub.failure {
             client?.urlProtocol(self, didFailWithError: URLError(failure))
             return
@@ -110,7 +123,7 @@ final class StubURLProtocol: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    override func stopLoading() {}
+    override func stopLoading() { stopped.withLock { isStopped = true } }
 }
 
 extension Data {
@@ -125,5 +138,30 @@ extension Data {
             guard read > 0 else { break }
             append(contentsOf: buffer[0..<read])
         }
+    }
+}
+
+/// Holds a stubbed answer until the test opens it.
+final class StubGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open = false
+    private var waiting: [@Sendable () -> Void] = []
+    private(set) var arrived = 0
+
+    func whenOpen(_ answer: @escaping @Sendable () -> Void) {
+        let now: Bool = lock.withLock {
+            arrived += 1
+            if open { return true }
+            waiting.append(answer)
+            return false
+        }
+        if now { answer() }
+    }
+
+    var hasWaiter: Bool { lock.withLock { !waiting.isEmpty } }
+
+    func release() {
+        let answers = lock.withLock { open = true; defer { waiting = [] }; return waiting }
+        for answer in answers { answer() }
     }
 }

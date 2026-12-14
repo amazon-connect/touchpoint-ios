@@ -188,6 +188,18 @@ extension LiveSyncStubBackedSuites {
             #expect(old.sessionKey == nil)
             #expect(await eventually { await expired.items[item] == nil })
 
+            let future = FakeKeychain([item: record(now.addingTimeInterval(25 * 3600))])
+            let skewed = try makeTestClient(sessionKeyStore: future, now: { now })
+            await skewed.loadSessionKeyForTesting()
+            await skewed.settleSessionKeyStoreForTesting()
+            #expect(skewed.sessionKey == nil, "saved more than a day in the future: the clock was wrong")
+            #expect(await future.items[item] == nil)
+
+            let slightlyAhead = FakeKeychain([item: record(now.addingTimeInterval(3600))])
+            let ahead = try makeTestClient(sessionKeyStore: slightlyAhead, now: { now })
+            await ahead.loadSessionKeyForTesting()
+            #expect(ahead.sessionKey == TestSecrets.keyA)
+
             let locked = FakeKeychain([item: record(now)])
             await locked.failNextReads(1)
             let relaunched = try makeTestClient(sessionKeyStore: locked, now: { now })

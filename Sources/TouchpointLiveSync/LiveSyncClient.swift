@@ -309,6 +309,8 @@ public final class LiveSyncClient: LiveSyncControl {
     /// How long a fresh connection waits for its key. The service pushes it shortly after the socket
     /// opens, retrying for about two seconds.
     static let keyWait: Duration = .milliseconds(2500)
+    /// Refused handshakes between API-key refreshes, after the first refresh.
+    static let refusalsBetweenRefreshes = 5
     /// Consecutive 404s from the reconnect-ticket route.
     private var ticketNotFoundStreak = 0
     /// Set when a newer client for the same conversation took over. This client stays stopped while
@@ -556,6 +558,8 @@ public final class LiveSyncClient: LiveSyncControl {
                 }
                 guard !Task.isCancelled else { stopped = true; return nil }
                 let request = try await c.makeSocketRequest(ticket: ticket)
+                // A loop replaced during the vend must not mark the new loop's connection.
+                guard !Task.isCancelled, c.loopGeneration == generation else { stopped = true; return nil }
                 c.nextConnectionUsesTicket = ticket != nil
                 return request
             } catch let error as LiveSyncError {
@@ -609,10 +613,20 @@ public final class LiveSyncClient: LiveSyncControl {
                     // does not know (yet) alike. Refresh the API key once and retry at once; after
                     // that, back off without refreshing until a socket opens again, so a refusal that
                     // a fresh key cannot fix never hammers the host's backend.
-                    if status == 403, !handshakeRefreshed {
-                        handshakeRefreshed = true
-                        c.authFailed = true
-                        retryAtOnce = true
+                    if status == 403 {
+                        if !handshakeRefreshed {
+                            handshakeRefreshed = true
+                            refusalsSinceRefresh = 0
+                            c.authFailed = true
+                            retryAtOnce = true
+                        } else if refusalsSinceRefresh >= LiveSyncClient.refusalsBetweenRefreshes {
+                            // Still refused: refresh again now and then, so a key the host rotated
+                            // after the first refresh is picked up without a host call.
+                            refusalsSinceRefresh = 0
+                            c.authFailed = true
+                        } else {
+                            refusalsSinceRefresh += 1
+                        }
                     }
                 }
             }
@@ -621,6 +635,8 @@ public final class LiveSyncClient: LiveSyncControl {
 
         /// Whether a refused handshake has had its one API-key refresh since a socket last opened.
         var handshakeRefreshed = false
+        /// Refused handshakes since the last refresh.
+        var refusalsSinceRefresh = 0
         /// Set when the next attempt should not wait out a backoff.
         var retryAtOnce = false
 
@@ -1093,9 +1109,8 @@ public final class LiveSyncClient: LiveSyncControl {
     func settleSessionKeyStoreForTesting() async { await sessionKeys.settle() }
 
     /// A connection opened without a ticket is issued a key, pushed shortly after the socket opens.
-    /// Context posted before it arrives would be refused (or, short of enforcement, logged as a
-    /// would-be refusal), so posts wait for it — unless this service has already shown it issues
-    /// none.
+    /// The service may refuse context posted before it arrives, so posts wait for it — unless this
+    /// service has already shown it issues none.
     private func startKeyHoldIfNeeded() {
         cancelKeyHold()
         guard !connectionUsesTicket, sessionKeys.current == nil,
@@ -1104,7 +1119,7 @@ public final class LiveSyncClient: LiveSyncControl {
         keyHold = Task { @MainActor [weak self, keyWaitClock] in
             do { try await keyWaitClock.sleep(for: Self.keyWait) } catch { return }
             guard let self, !Task.isCancelled, self.isCurrent(connection), self.sessionKeys.current == nil else { return }
-            self.registry.noteNoKey(from: self.configuration.apiHost)
+            self.registry.noteNoKey(from: self.configuration.apiHost, conversation: self.configuration.conversationId)
         }
     }
 
@@ -1127,8 +1142,8 @@ public final class LiveSyncClient: LiveSyncControl {
     /// Exchanges the session key for a single-use reconnect ticket:
     /// `POST /nlu/c/<deploymentKey>/connect-<language>/reconnect-ticket` with `{conversationId}`.
     ///
-    /// - A 403 refreshes the API key once and asks again; a second one means the service no longer
-    ///   takes this key, which is dropped.
+    /// - A 403 (or a 401) refreshes the API key once and asks again; a second one means the service
+    ///   no longer takes this key, which is dropped.
     /// - A 400 or an unreadable answer is asked again once, then the key is dropped: neither heals.
     /// - A 404 backs off; a second in a row drops the key (a service without the route).
     /// - 429, 5xx and network failures back off and keep the key.
@@ -1143,14 +1158,14 @@ public final class LiveSyncClient: LiveSyncControl {
                 return .ticket(value)
             case .cancelled:
                 return .cancelled
-            case .status(403):
+            case .status(let status) where status == 401 || status == 403:
                 ticketNotFoundStreak = 0
                 if !refreshed {
                     refreshed = true
                     await credentials.invalidateLiveSyncCredentials()
                     continue
                 }
-                return dropSessionKey(.httpFailure(statusCode: 403, responseBody: nil))
+                return dropSessionKey(.httpFailure(statusCode: status, responseBody: nil))
             case .status(404):
                 ticketNotFoundStreak += 1
                 guard ticketNotFoundStreak >= 2 else {

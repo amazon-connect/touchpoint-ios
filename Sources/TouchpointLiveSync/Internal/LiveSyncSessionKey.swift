@@ -8,8 +8,8 @@ import UIKit
 /// socket, and the session key the service issued for it.
 ///
 /// A conversation is identified by the API host and the contact ID. Two clients for one contact
-/// would each take the socket back from the other (the service keeps only the newest socket and,
-/// once it enforces session keys, closes the older one), so a newer client takes over and the older
+/// would each take the socket back from the other (the service keeps only the newest socket and may
+/// close the older one), so a newer client takes over and the older
 /// one stops. A key received by one client is the key every client for that conversation presents,
 /// so a client created to replace another does not ask the service for a spare one.
 @MainActor
@@ -24,9 +24,12 @@ final class LiveSyncConversationRegistry {
 
     private var owners: [String: WeakClient] = [:]
     private var keys: [String: LiveSyncSessionKey] = [:]
-    /// Hosts where a connection waited for a key and none came: an older service, or one that does
-    /// not issue keys. Later connections to them do not wait again until a key arrives.
+    /// Hosts where connections for two different conversations waited for a key and none came: an
+    /// older service, or one that does not issue keys. Later connections to them do not wait again
+    /// until a key arrives. One conversation is not enough: the service can decline a key to one
+    /// conversation (it does not know it yet, or its spare keys are used up) and still issue them.
     private var hostsWithoutKeys: Set<String> = []
+    private var keylessConversations: [String: Set<String>] = [:]
 
     init() {}
 
@@ -58,8 +61,14 @@ final class LiveSyncConversationRegistry {
     }
 
     func expectsNoKey(from host: String) -> Bool { hostsWithoutKeys.contains(host) }
-    func noteNoKey(from host: String) { hostsWithoutKeys.insert(host) }
-    func noteKey(from host: String) { hostsWithoutKeys.remove(host) }
+    func noteNoKey(from host: String, conversation: String) {
+        keylessConversations[host, default: []].insert(conversation)
+        if keylessConversations[host, default: []].count >= 2 { hostsWithoutKeys.insert(host) }
+    }
+    func noteKey(from host: String) {
+        hostsWithoutKeys.remove(host)
+        keylessConversations[host] = nil
+    }
 }
 
 extension LiveSyncConversationRegistry: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
@@ -103,7 +112,7 @@ final class LiveSyncSessionKey {
     private var generation = 0
     /// Store writes and deletes run one after another, in the order they were asked for.
     private var storeWork: Task<Void, Never>?
-    private var unlockObserver: NSObjectProtocol?
+    private let unlockObserver = ObserverToken()
 
     init(conversationId: String, store: (any KeychainStore)?, now: @escaping @Sendable () -> Date) {
         item = "livesync.sessionKey.v1.\(conversationId)"
@@ -160,11 +169,17 @@ final class LiveSyncSessionKey {
         generation &+= 1
         loaded = true
         current = nil
+        deleteItem(cleared: generation)
+    }
+
+    /// Deletes the item for the clear made at `cleared`, asking again once the device unlocks if it
+    /// is refused, and again after that, until it succeeds or a newer key has been put.
+    private func deleteItem(cleared: Int) {
         enqueue { [weak self] store, item in
             do {
                 try await store.delete(item)
             } catch {
-                self?.retryDeleteWhenUnlocked()
+                self?.retryDeleteWhenUnlocked(cleared: cleared)
             }
         }
     }
@@ -185,27 +200,39 @@ final class LiveSyncSessionKey {
 
     /// A cleared key must not be read back after a relaunch. A delete refused while the device is
     /// locked is asked again once it unlocks, unless a newer key has been put since.
-    private func retryDeleteWhenUnlocked() {
+    private func retryDeleteWhenUnlocked(cleared: Int) {
         #if canImport(UIKit) && !os(watchOS)
-        guard unlockObserver == nil else { return }
-        let cleared = generation
-        unlockObserver = NotificationCenter.default.addObserver(
+        guard generation == cleared, !unlockObserver.isSet else { return }
+        unlockObserver.set(NotificationCenter.default.addObserver(
             forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if let observer = self.unlockObserver { NotificationCenter.default.removeObserver(observer) }
-                self.unlockObserver = nil
+                self.unlockObserver.remove()
                 guard self.generation == cleared else { return }
-                self.enqueue { store, item in try await store.delete(item) }
+                self.deleteItem(cleared: cleared)
             }
-        }
+        })
         #endif
     }
 
     private struct Record: Codable {
         let sessionKey: String
         let savedAt: Date
+    }
+
+    deinit { unlockObserver.remove() }
+}
+
+/// One notification observer, removable from a nonisolated `deinit`.
+private final class ObserverToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var token: NSObjectProtocol?
+    var isSet: Bool { lock.withLock { token != nil } }
+    func set(_ token: NSObjectProtocol) { lock.withLock { self.token = token } }
+    func remove() {
+        let token: NSObjectProtocol? = lock.withLock { defer { self.token = nil }; return self.token }
+        if let token { NotificationCenter.default.removeObserver(token) }
     }
 }
 

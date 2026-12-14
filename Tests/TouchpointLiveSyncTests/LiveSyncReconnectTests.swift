@@ -100,9 +100,10 @@ extension LiveSyncStubBackedSuites {
         @Test("A ticket route that keeps answering 404, 400 or nonsense drops the key rather than never reconnecting")
         func persistentTicketFailures() async throws {
             let shortTicket = String(TestSecrets.ticketA.prefix(31))
+            let sentinel = Data(#"{"ticket":"\#(TestSecrets.ticketB)","note":"sentinel-body"}"#.utf8)
             let cases: [[StubURLProtocol.Stub]] = [
-                [status(404), status(404)],
-                [status(400), status(400)],
+                [StubURLProtocol.Stub(statusCode: 404, body: sentinel), StubURLProtocol.Stub(statusCode: 404, body: sentinel)],
+                [StubURLProtocol.Stub(statusCode: 400, body: sentinel), StubURLProtocol.Stub(statusCode: 400, body: sentinel)],
                 [StubURLProtocol.Stub(statusCode: 200, body: Data(#"{"ticket":1}"#.utf8)), StubURLProtocol.Stub(statusCode: 200, body: Data("<html>".utf8))],
                 [ticket(shortTicket), ticket(shortTicket)],
             ]
@@ -117,10 +118,82 @@ extension LiveSyncStubBackedSuites {
                 #expect(query(next.request)["ticket"] == nil)
                 #expect(client.sessionKey == nil)
                 // Nothing in any report carries what the route answered.
+                #expect(!errors.value.isEmpty)
                 let reported = errors.value.map { "\($0) \($0.errorDescription ?? "") \(String(reflecting: $0))" }.joined()
-                #expect(!reported.contains(shortTicket) && !reported.contains("<html>"))
+                for secret in [shortTicket, "<html>", "sentinel-body", TestSecrets.ticketB, TestSecrets.keyA] {
+                    #expect(!reported.contains(secret))
+                }
                 client.disconnect()
             }
+        }
+
+        @Test("A ticket route that recovers after one refusal or one bad request keeps the key")
+        func ticketHeals() async throws {
+            for first in [status(403), status(400), status(401)] {
+                StubURLProtocol.reset()
+                StubURLProtocol.script([first, ticket(TestSecrets.ticketA)], forPathSuffix: "/reconnect-ticket")
+                let credentials = FakeCredentialSource(); let transports = FakeTransportFactory()
+                let client = try await clientHoldingKey(credentials: credentials, transports: transports)
+                let second = try #require(await transports.waitFor(2))
+                #expect(query(second.request)["ticket"] == TestSecrets.ticketA)
+                #expect(client.sessionKey == TestSecrets.keyA)
+                #expect(await credentials.invalidations == (first.statusCode == 400 ? 0 : 1))
+                client.disconnect()
+            }
+        }
+
+        @Test("Tearing down a client the newer one replaced keeps the key the newer one runs on")
+        func teardownWhileAnotherRuns() async throws {
+            StubURLProtocol.reset()
+            let registry = LiveSyncConversationRegistry(); let keychain = FakeKeychain()
+            let ta = FakeTransportFactory(), tb = FakeTransportFactory()
+            let older = try makeTestClient(transports: ta, sessionKeyStore: keychain, registry: registry)
+            older.connect()
+            let t = try #require(await ta.waitFor(1)); t.opened(); t.frame(TestSecrets.keyFrame(TestSecrets.keyA))
+            #expect(await eventually { older.sessionKey != nil })
+            let newer = try makeTestClient(transports: tb, sessionKeyStore: keychain, registry: registry)
+            newer.connect()
+            await older.teardown()
+            await newer.settleSessionKeyStoreForTesting()
+            #expect(newer.sessionKey == TestSecrets.keyA)
+            #expect(await keychain.string(item) != nil)
+            await newer.teardown()
+            await newer.settleSessionKeyStoreForTesting()
+            #expect(newer.sessionKey == nil)
+            #expect(await keychain.string(item) == nil)
+        }
+
+        @Test("A client with a store keeps the key a storeless client for the same contact was given")
+        func storeAdopted() async throws {
+            StubURLProtocol.reset()
+            let registry = LiveSyncConversationRegistry(); let keychain = FakeKeychain()
+            let transports = FakeTransportFactory()
+            let memoryOnly = try makeTestClient(transports: transports, registry: registry)
+            memoryOnly.connect()
+            let t = try #require(await transports.waitFor(1)); t.opened(); t.frame(TestSecrets.keyFrame(TestSecrets.keyA))
+            #expect(await eventually { memoryOnly.sessionKey != nil })
+            memoryOnly.disconnect()
+            let stored = try makeTestClient(sessionKeyStore: keychain, registry: registry)
+            await stored.settleSessionKeyStoreForTesting()
+            #expect(await keychain.string(item)?.contains(TestSecrets.keyA) == true)
+        }
+
+        @Test("Consent granted during the hold posts once the key arrives, with the key")
+        func consentDuringHold() async throws {
+            StubURLProtocol.reset()
+            let transports = FakeTransportFactory(); let wait = HeldClock()
+            let client = try makeTestClient(transports: transports, consent: .held, keyWaitClock: wait)
+            try await client.sendContext(scopes: ["accounts"])
+            client.connect()
+            let t = try #require(await transports.waitFor(1)); t.opened()
+            #expect(await eventually { wait.pending == 1 })
+            await client.setConsent(.granted)
+            try? await Task.sleep(for: .milliseconds(50))
+            #expect(StubURLProtocol.requests(withPathSuffix: "/context").isEmpty)
+            t.frame(TestSecrets.keyFrame(TestSecrets.keyA))
+            #expect(await eventually { StubURLProtocol.requests(withPathSuffix: "/context").count == 1 })
+            #expect(StubURLProtocol.requests(withPathSuffix: "/context").first?.value(forHTTPHeaderField: "nlx-session-key") == TestSecrets.keyA)
+            client.disconnect()
         }
 
         @Test("A relaunched client reads the stored key and reconnects with a ticket on its first connect")
@@ -179,15 +252,17 @@ extension LiveSyncStubBackedSuites {
         @Test("A disconnect while the ticket is being fetched opens no socket and reports nothing")
         func disconnectDuringTicket() async throws {
             StubURLProtocol.reset()
-            StubURLProtocol.script([StubURLProtocol.Stub(statusCode: 200, body: TestSecrets.ticketBody(TestSecrets.ticketA), delay: .milliseconds(300))],
+            let gate = StubGate()
+            StubURLProtocol.script([StubURLProtocol.Stub(statusCode: 200, body: TestSecrets.ticketBody(TestSecrets.ticketA), gate: gate)],
                                    forPathSuffix: "/reconnect-ticket")
             let transports = FakeTransportFactory()
             let errors = Capture<[LiveSyncError]>([])
             let client = try await clientHoldingKey(transports: transports)
             client.onError = { errors.value.append($0) }
-            #expect(await eventually { StubURLProtocol.requests(withPathSuffix: "/reconnect-ticket").count == 1 })
+            #expect(await eventually { gate.hasWaiter })
             client.disconnect()
-            try? await Task.sleep(for: .milliseconds(500))
+            gate.release()
+            try? await Task.sleep(for: .milliseconds(100))
             #expect(transports.count == 1)
             // Only the drop that started the reconnect; nothing about the ticket that was cut short.
             #expect(errors.value.allSatisfy { $0 == .socketFailure(description: "dropped") }, "\(errors.value)")
@@ -224,10 +299,23 @@ extension LiveSyncStubBackedSuites {
             let third = try #require(await transports.waitFor(3))
             #expect(clock.slept.count == 1)
             #expect(await credentials.invalidations == 1, "a second refusal must not refresh again")
-            third.opened()
-            third.end(error: .httpFailure(statusCode: 403, responseBody: nil))
-            #expect(await transports.waitFor(4) != nil)
-            #expect(await credentials.invalidations == 2, "an open socket earns the next refusal its own refresh")
+            // Still refused: every few refusals the key is refreshed again, in case the host rotated it.
+            // `second` was the first refusal after the refresh; these are the rest of the run that
+            // does not refresh.
+            let quiet = LiveSyncClient.refusalsBetweenRefreshes
+            var last = third
+            for n in 4...(2 + quiet) {
+                last.end(error: .httpFailure(statusCode: 403, responseBody: nil))
+                last = try #require(await transports.waitFor(n))
+            }
+            #expect(await credentials.invalidations == 1)
+            last.end(error: .httpFailure(statusCode: 403, responseBody: nil))
+            last = try #require(await transports.waitFor(3 + quiet))
+            #expect(await credentials.invalidations == 2)
+            last.opened()
+            last.end(error: .httpFailure(statusCode: 403, responseBody: nil))
+            #expect(await transports.waitFor(4 + quiet) != nil)
+            #expect(await credentials.invalidations == 3, "an open socket earns the next refusal its own refresh at once")
             client.disconnect()
         }
 
@@ -295,24 +383,33 @@ extension LiveSyncStubBackedSuites {
             client.disconnect()
         }
 
-        @Test("When no key comes, the post goes out without one, and later connections to that service do not wait")
+        @Test("When no key comes, the post goes out without one; after two conversations go keyless, that service is not waited for")
         func holdTimesOut() async throws {
             StubURLProtocol.reset()
-            let transports = FakeTransportFactory(); let wait = HeldClock()
-            let client = try makeTestClient(transports: transports, reconnection: policy, keyWaitClock: wait)
-            try await client.sendContext(scopes: ["accounts"])
-            client.connect()
-            let first = try #require(await transports.waitFor(1)); first.opened()
-            #expect(await eventually { wait.pending == 1 })
-            #expect(StubURLProtocol.requests(withPathSuffix: "/context").isEmpty)
-            wait.fire()
-            #expect(await eventually { StubURLProtocol.requests(withPathSuffix: "/context").count == 1 })
-            #expect(StubURLProtocol.requests(withPathSuffix: "/context").first?.value(forHTTPHeaderField: "nlx-session-key") == nil)
-            first.end(error: .socketFailure(description: "dropped"))
-            let second = try #require(await transports.waitFor(2)); second.opened()
-            #expect(await eventually { StubURLProtocol.requests(withPathSuffix: "/context").count == 2 })
-            #expect(wait.requested.count == 1, "the second connection did not wait again")
-            client.disconnect()
+            let registry = LiveSyncConversationRegistry(); let wait = HeldClock()
+            let other = "9d1c2a77-0b6e-4f0e-8d55-3f0e7b2c1a90"
+            func run(_ conversation: String, expectHold: Bool) async throws {
+                let transports = FakeTransportFactory()
+                let client = try makeTestClient(transports: transports, registry: registry, keyWaitClock: wait,
+                                                configuration: LiveSyncConfiguration(region: "us-west-2", conversationId: conversation,
+                                                                                     channel: try LiveSyncChannel(locale: Locale(identifier: "en_US"))))
+                let before = StubURLProtocol.requests(withPathSuffix: "/context").count
+                try await client.sendContext(scopes: ["accounts"])
+                client.connect()
+                try #require(await transports.waitFor(1)).opened()
+                if expectHold {
+                    #expect(await eventually { wait.pending == 1 })
+                    #expect(StubURLProtocol.requests(withPathSuffix: "/context").count == before)
+                    wait.fire()
+                }
+                #expect(await eventually { StubURLProtocol.requests(withPathSuffix: "/context").count == before + 1 })
+                #expect(StubURLProtocol.requests(withPathSuffix: "/context").last?.value(forHTTPHeaderField: "nlx-session-key") == nil)
+                client.disconnect()
+            }
+            try await run(TestSecrets.conversation, expectHold: true)
+            try await run(other, expectHold: true)          // one keyless conversation is not enough
+            try await run("5b2c8f10-4d3e-4a61-9c7b-2e8f1a0d6c43", expectHold: false)
+            #expect(wait.requested.count == 2)
         }
 
         @Test("A key that arrives before the socket reports open means there is nothing to wait for")
@@ -354,14 +451,17 @@ extension LiveSyncStubBackedSuites {
         @Test("A post sent without the key, refused because the key arrived meanwhile, is sent again with it and no refresh")
         func keyArrivesMidFlight() async throws {
             StubURLProtocol.reset()
-            StubURLProtocol.script([StubURLProtocol.Stub(statusCode: 403, delay: .milliseconds(200))], forPathSuffix: "/context")
+            let gate = StubGate()
+            StubURLProtocol.script([StubURLProtocol.Stub(statusCode: 403, gate: gate)], forPathSuffix: "/context")
             let credentials = FakeCredentialSource(); let transports = FakeTransportFactory()
             let client = try makeTestClient(credentials: credentials, transports: transports)   // the hold elapses at once
             try await client.sendContext(scopes: ["accounts"])
             client.connect()
             let t = try #require(await transports.waitFor(1)); t.opened()
-            #expect(await eventually { StubURLProtocol.requests(withPathSuffix: "/context").count == 1 })
+            #expect(await eventually { gate.hasWaiter })
             t.frame(TestSecrets.keyFrame(TestSecrets.keyA))
+            #expect(await eventually { client.sessionKey != nil })
+            gate.release()
             #expect(await eventually { StubURLProtocol.requests(withPathSuffix: "/context").count == 2 })
             #expect(StubURLProtocol.requests(withPathSuffix: "/context").last?.value(forHTTPHeaderField: "nlx-session-key") == TestSecrets.keyA)
             try? await Task.sleep(for: .milliseconds(50))
@@ -375,12 +475,16 @@ extension LiveSyncStubBackedSuites {
             for endsHow in ["socket", "teardown"] {
                 StubURLProtocol.reset()
                 let credentials = FakeCredentialSource(); let transports = FakeTransportFactory(); let wait = HeldClock()
-                let client = try makeTestClient(credentials: credentials, transports: transports, reconnection: policy, keyWaitClock: wait)
+                let registry = LiveSyncConversationRegistry()
+                let client = try makeTestClient(credentials: credentials, transports: transports, reconnection: policy,
+                                                registry: registry, keyWaitClock: wait)
                 try await client.sendContext(scopes: ["accounts"])
                 client.connect()
                 let first = try #require(await transports.waitFor(1)); first.opened()
                 #expect(await eventually { wait.pending == 1 })
+                defer { #expect(!registry.expectsNoKey(from: client.configuration.apiHost), "\(endsHow)") }
                 if endsHow == "socket" { first.end(error: .socketFailure(description: "dropped")) } else { await client.teardown() }
+                #expect(await eventually { wait.pending == 0 }, "the hold ends with its connection")
                 try? await Task.sleep(for: .milliseconds(100))
                 #expect(StubURLProtocol.requests(withPathSuffix: "/context").isEmpty, "\(endsHow)")
                 #expect(await credentials.invalidations == 0, "\(endsHow)")
