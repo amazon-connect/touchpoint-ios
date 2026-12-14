@@ -167,6 +167,10 @@ public final class TouchpointSession {
     /// or no chat transport is registered). The credentials are kept for ``resume(contactID:)``
     /// and forgotten when the contact ends, or if the start fails or is cancelled first.
     ///
+    /// The contact may already be under way. So, as on ``resume(contactID:)``, Live Sync dispatch
+    /// stays suspended once connected until the transcript has been read, and stays suspended if a
+    /// human agent is on the contact.
+    ///
     /// Credentials belong to one contact. Once it has ended they cannot start another, so a
     /// restart needs fresh ones: pass new credentials, or use ``startChat(_:)``. Credentials whose
     /// `expiresAt` has passed throw `credentialVendingFailed` before anything connects or is
@@ -176,7 +180,7 @@ public final class TouchpointSession {
     ///   `nil` when your backend makes every Participant Service call through a custom chat client,
     ///   as on the request path.
     public func startChat(credentials: ChatContactCredentials) async throws {
-        try await start(.chat) { try await self.broker.checkSupplied(credentials) }
+        try await start(.chat, supplied: true) { try await self.broker.checkSupplied(credentials) }
     }
 
     /// Start a chat on a contact your app starts when the session asks: web's
@@ -198,7 +202,7 @@ public final class TouchpointSession {
     /// try await session.startChat { try await myService.startChat() }
     /// ```
     public func startChat(credentials: @MainActor () async throws -> ChatContactCredentials) async throws {
-        try await start(.chat) {
+        try await start(.chat, supplied: true) {
             let supplied: ChatContactCredentials
             do { supplied = try await credentials() } catch { throw CredentialBroker.map(error) }
             return try await self.broker.checkSupplied(supplied)
@@ -255,7 +259,8 @@ public final class TouchpointSession {
         }
     }
 
-    private func start(_ modality: Modality, vend: () async throws -> any ExpiringCredentials) async throws {
+    private func start(_ modality: Modality, supplied: Bool = false,
+                       vend: () async throws -> any ExpiringCredentials) async throws {
         // Guard on `isStarting` as well as `isActive`, for the window between a start's
         // `.connecting` and its contact existing. A start that `end()` cancelled has released its
         // claim, so a new start (a restart, a Retry) may begin at once; the cancelled one's late
@@ -359,13 +364,23 @@ public final class TouchpointSession {
         // Dispatch is per contact. A fresh contact has no participants, so inheriting the previous
         // one's suspension would leave Live Sync off with nothing left to re-enable it — the
         // previous contact's Live Sync was torn down at its end, so there is no transition to report.
-        dispatch = .enabled
-        dispatchReason = nil
+        // A chat contact the app supplied may already be under way, a human agent on it, so it
+        // starts as a resume does: suspended until the transcript says who is there.
+        let rejoinable = supplied && modality == .chat
+        dispatch = rejoinable ? .suspended : .enabled
+        dispatchReason = rejoinable ? .resumedUnreconciled : nil
+        needsReconciliation = rejoinable
         startPump(transport)
         // From here the contact exists, so an `end()` must tear it down like any other rather
         // than cancel a start that has nothing left to cancel.
         isStarting = false
         let contact = contactGeneration
+        if rejoinable {
+            await setDispatch(.suspended, reason: .resumedUnreconciled)
+            guard contact == contactGeneration else {
+                throw TouchpointError.invalidConfiguration("the contact ended while the transport was connecting")
+            }
+        }
         do {
             try await transport.connect(credentials: credentials)
         } catch {

@@ -1873,6 +1873,44 @@ struct ConnectingDuringVendTests {
         #expect(landed > 0, "the end never landed after the credentials were kept")
     }
 
+    @Test("Supplied chat credentials start with Live Sync dispatch suspended until the transcript shows no human agent")
+    func suppliedChatReconcilesBeforeDispatch() async throws {
+        let t = StubTransport()
+        let (session, _, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        try await session.startChat(credentials: Self.chat)
+        #expect(session.dispatchState == .suspended, "suspended before the transcript is read")
+        #expect(await eventually { session.state == .connected })
+        #expect(await eventually { session.dispatchState == .enabled })
+        #expect(await t.fetchCalls.count >= 1, "the transcript was read")
+    }
+
+    @Test("Supplied chat credentials for a contact a human agent is already on keep Live Sync dispatch suspended")
+    func suppliedChatWithAgentStaysSuspended() async throws {
+        let t = StubTransport()
+        await t.setTranscriptPage(TranscriptPage(messages: [], participantEvents: [.participantJoined(Participant(id: "ag", role: .agent, displayName: "Sam"))], nextToken: nil))
+        let (session, _, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        try await session.startChat { Self.chat }
+        #expect(await eventually { session.state == .connected })
+        #expect(await eventually { await t.fetchCalls.count >= 1 })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(session.dispatchState == .suspended)
+        #expect(try await session.participants().humanAgentPresent)
+    }
+
+    @Test("A chat started through the backend is fresh: dispatch is enabled and no transcript is read")
+    func backendChatDoesNotReconcile() async throws {
+        let t = StubTransport()
+        let (session, _, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        try await session.startChat(ChatContactRequest(displayName: "a"))
+        #expect(await eventually { session.state == .connected })
+        #expect(session.dispatchState == .enabled)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(await t.fetchCalls.isEmpty)
+    }
+
     @Test("A stored contact can be resumed after end() cancelled a start, and ending it then tears it down")
     func resumeAfterCancelledStart() async throws {
         let keychain = InMemoryKeychainStore()
