@@ -31,7 +31,12 @@ final class LiveSyncConversationRegistry {
     private var hostsWithoutKeys: Set<String> = []
     private var keylessConversations: [String: Set<String>] = [:]
 
-    init() {}
+    /// The device-unlock notification the key holders listen for. Tests post their own.
+    private let unlock: (center: NotificationCenter, name: Notification.Name)?
+
+    init(unlock: (center: NotificationCenter, name: Notification.Name)? = LiveSyncSessionKey.deviceUnlock) {
+        self.unlock = unlock
+    }
 
     func owner(of conversation: String) -> LiveSyncClient? { owners[conversation]?.client }
 
@@ -55,11 +60,17 @@ final class LiveSyncConversationRegistry {
             existing.adopt(store)
             return existing
         }
-        let key = LiveSyncSessionKey(conversationId: conversationId, store: store, now: now)
+        let key = LiveSyncSessionKey(conversationId: conversationId, store: store, now: now, unlock: unlock)
         keys[conversation] = key
         return key
     }
 
+    /// Whether a connection for `conversation` to `host` need not wait for a key: the host has shown
+    /// it issues none, or this conversation already waited in vain (a later key is still taken, and a
+    /// post refused meanwhile is sent again with it).
+    func expectsNoKey(from host: String, conversation: String) -> Bool {
+        hostsWithoutKeys.contains(host) || keylessConversations[host]?.contains(conversation) == true
+    }
     func expectsNoKey(from host: String) -> Bool { hostsWithoutKeys.contains(host) }
     func noteNoKey(from host: String, conversation: String) {
         keylessConversations[host, default: []].insert(conversation)
@@ -112,13 +123,25 @@ final class LiveSyncSessionKey {
     private var generation = 0
     /// Store writes and deletes run one after another, in the order they were asked for.
     private var storeWork: Task<Void, Never>?
-    private let unlockObserver = ObserverToken()
+    private let unlockObserver = ObserverTokens()
+    /// The notification that says the device unlocked. Injected so tests can post it.
+    private let unlock: (center: NotificationCenter, name: Notification.Name)?
 
-    init(conversationId: String, store: (any KeychainStore)?, now: @escaping @Sendable () -> Date) {
+    init(conversationId: String, store: (any KeychainStore)?, now: @escaping @Sendable () -> Date,
+         unlock: (center: NotificationCenter, name: Notification.Name)? = LiveSyncSessionKey.deviceUnlock) {
         item = "livesync.sessionKey.v1.\(conversationId)"
         self.store = store
         self.now = now
+        self.unlock = unlock
         loaded = store == nil
+    }
+
+    static var deviceUnlock: (center: NotificationCenter, name: Notification.Name)? {
+        #if canImport(UIKit) && !os(watchOS)
+        (.default, UIApplication.protectedDataDidBecomeAvailableNotification)
+        #else
+        nil
+        #endif
     }
 
     /// Takes `store` if this holder has none yet, so the key it holds or later reads is kept there.
@@ -169,17 +192,17 @@ final class LiveSyncSessionKey {
         generation &+= 1
         loaded = true
         current = nil
-        deleteItem(cleared: generation)
+        deleteItem()
     }
 
-    /// Deletes the item for the clear made at `cleared`, asking again once the device unlocks if it
-    /// is refused, and again after that, until it succeeds or a newer key has been put.
-    private func deleteItem(cleared: Int) {
+    /// Deletes the item, asking again each time the device unlocks if it is refused, until it
+    /// succeeds or a key is held again.
+    private func deleteItem() {
         enqueue { [weak self] store, item in
             do {
                 try await store.delete(item)
             } catch {
-                self?.retryDeleteWhenUnlocked(cleared: cleared)
+                self?.retryDeleteWhenUnlocked()
             }
         }
     }
@@ -199,21 +222,19 @@ final class LiveSyncSessionKey {
     }
 
     /// A cleared key must not be read back after a relaunch. A delete refused while the device is
-    /// locked is asked again once it unlocks, unless a newer key has been put since.
-    private func retryDeleteWhenUnlocked(cleared: Int) {
-        #if canImport(UIKit) && !os(watchOS)
-        guard generation == cleared, !unlockObserver.isSet else { return }
-        unlockObserver.set(NotificationCenter.default.addObserver(
-            forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+    /// locked is asked again once it unlocks, unless a key has been put since.
+    private func retryDeleteWhenUnlocked() {
+        // One observer serves every clear: on unlock it deletes the item unless a key is held again,
+        // in which case the item holds that key.
+        guard let unlock, current == nil, unlockObserver.isEmpty else { return }
+        unlockObserver.add(unlock.center.addObserver(forName: unlock.name, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.unlockObserver.remove()
-                guard self.generation == cleared else { return }
-                self.deleteItem(cleared: cleared)
+                self.unlockObserver.removeAll()
+                guard self.current == nil else { return }
+                self.deleteItem()
             }
         })
-        #endif
     }
 
     private struct Record: Codable {
@@ -221,19 +242,7 @@ final class LiveSyncSessionKey {
         let savedAt: Date
     }
 
-    deinit { unlockObserver.remove() }
-}
-
-/// One notification observer, removable from a nonisolated `deinit`.
-private final class ObserverToken: @unchecked Sendable {
-    private let lock = NSLock()
-    private var token: NSObjectProtocol?
-    var isSet: Bool { lock.withLock { token != nil } }
-    func set(_ token: NSObjectProtocol) { lock.withLock { self.token = token } }
-    func remove() {
-        let token: NSObjectProtocol? = lock.withLock { defer { self.token = nil }; return self.token }
-        if let token { NotificationCenter.default.removeObserver(token) }
-    }
+    deinit { unlockObserver.removeAll() }
 }
 
 extension LiveSyncSessionKey: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {

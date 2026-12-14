@@ -246,8 +246,12 @@ actor FakeKeychain: KeychainStore {
         self.accessibility[key] = accessibility
     }
 
+    var failingDeletes = 0
+    func failNextDeletes(_ n: Int) { failingDeletes = n }
+
     func delete(_ key: String) async throws {
         deletes.append(key)
+        if failingDeletes > 0 { failingDeletes -= 1; throw TouchpointError.persistenceFailure("errSecInteractionNotAllowed") }
         items[key] = nil
     }
 

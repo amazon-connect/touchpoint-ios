@@ -70,7 +70,8 @@ SDK permits no weaker class.
 - **Signing out.** `deleteAllConversations()` doesn't touch Live Sync. When the user signs out,
   also call `broker.invalidateLiveSyncCredentials()` and the consent controller's `reset()`. The
   consent decision is stored per deployment, not per user, so without `reset()` the next user on
-  the device inherits it.
+  the device inherits it. Session keys are per contact and stay until their contact is torn down
+  or read again past their age.
 
 The key is deliberately not bound to
 the Secure Enclave or biometrics. The Secure Enclave holds only P-256 private keys and cannot run
@@ -224,9 +225,11 @@ again every invocation is rejected as not advertised.
 
 ### The session key
 
-A contact ID is not a secret, so the service binds each conversation to the app that connected
-to it first. The SDK declares this protocol (`protocol=2`) on every connect, and the service
-answers the first connection with a session key for the conversation.
+A contact ID is not a secret, so the service can bind a conversation to the clients it has issued
+a session key: the first connection, and a few spare keys for a client that lost its own. A
+service that checks keys refuses requests for the conversation that don't carry one. The SDK
+declares this protocol (`protocol=2`) on every connect, and the service may answer with a key. It
+issues none for a conversation it doesn't know yet.
 
 - **What the SDK does with it.** It takes the key from the first socket message (the message never
   reaches your handlers) and sends it as the `nlx-session-key` header on every context post. Before
@@ -238,18 +241,20 @@ answers the first connection with a session key for the conversation.
   between clients for the same contact in your app, and runs only one of them at a time: connecting
   a client stops any other client for that contact, which reports `.invalidConfiguration`. Pass
   `sessionKeyStore:` so a relaunch reads the key back instead of asking for another.
-- **When the service no longer takes the key** (its ticket request is refused, or the route keeps
-  failing), the SDK drops it, reports the refusal on `onError`, and connects without a ticket so the
-  service can issue another.
+- **When the service no longer takes the key** (its ticket request is refused twice, answers 404
+  twice in a row, or rejects the request twice), the SDK drops it, reports it on `onError`, and
+  connects without a ticket so the service can issue another. Throttling, server errors and network
+  failures keep the key and back off.
 - **Your own Live Sync requests.** A Live Sync Script step your app posts itself must carry the
   key as `nlx-session-key` once the conversation has one, or the service may refuse it. Read it from
-  `LiveSyncClient.sessionKey`. It is a bearer secret for the conversation: don't log it, put it in
+  `LiveSyncClient.sessionKey`, which is set once the client has connected (after a relaunch,
+  the stored key is read on the first connection). It is a bearer secret for the conversation: don't log it, put it in
   a URL, or send it anywhere but the Live Sync API.
 - **A 403 from Live Sync** can mean a bad API key, a bad session key or a conversation the service
   doesn't know yet, and the service doesn't say which. The SDK refreshes the API key once for a
   refused context post or ticket request. For a refused handshake it refreshes once, then backs
-  off and keeps trying, asking your backend again only after every five refusals. A 401 refreshes
-  it every time.
+  off and keeps trying, asking your backend again on every fifth refusal until a socket opens. A
+  401 on the handshake or a context post refreshes it every time.
 - **What the SDK never does** with the key or the ticket: write it to a log, an error, a
   description or `diagnostics`, or put the key in a URL.
 
@@ -304,7 +309,7 @@ navigation to any other origin is blocked. Pass your instance URL, never one bui
 | Live Sync malformed frame | `LiveSyncClient.onError` → `.malformedInvocation` |
 | Gated action declined or dropped | `LiveSyncClient.onError` → `.actionHandlerFailed("declined by user")`; `diagnostics.declinedConfirmations` |
 | Invocation dropped while dispatch is paused (a person on the contact, or reconciling after a reconnect) | `diagnostics.suppressedInvocations`; `onDispatchStateChange` reports the pause itself |
-| Live Sync session key refused (dropped; the next connect asks for a new one) | `LiveSyncClient.onError` → `.httpFailure(403)` (or the route's status), or `.requestFailed` when its answer was unreadable |
+| Live Sync session key dropped (the next connect asks for a new one) | `LiveSyncClient.onError` → `.httpFailure(403)` or `.httpFailure(404)`, or `.requestFailed` when the ticket request was rejected twice. The same errors also report refusals that keep the key |
 | Another Live Sync client for the same contact took over | `LiveSyncClient.onError` → `.invalidConfiguration` on the client that stopped |
 | Live Sync context withheld because consent was denied | `LiveSyncClient.onError` → `.consentNotGranted`, once per decision (nothing while consent is still held) |
 | Unreadable stored messages skipped | `ConversationStore.undecryptableRowsSkipped` |

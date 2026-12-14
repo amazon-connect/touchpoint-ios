@@ -13,8 +13,8 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 - `TouchpointLiveSync`: Live Sync session keys. Every connect declares `protocol=2`. The client
   takes the session key the service sends for the conversation, sends it as `nlx-session-key` on
-  each context post, and reconnects with a single-use ticket from `.../reconnect-ticket`, so a page
-  or app that only knows the contact ID can't attach to the conversation. On a fresh connection,
+  each context post, and reconnects with a single-use ticket from `.../reconnect-ticket`. A service that checks session
+  keys can then refuse requests for the conversation that don't carry one. On a fresh connection,
   context posts wait up to 2.5 seconds for the key. Pass `sessionKeyStore:` to keep the key in the
   Keychain across a relaunch; without it the key is held in memory only. `teardown()` deletes it.
   `LiveSyncClient.sessionKey` returns it, for a Live Sync Script step your app posts itself.
@@ -26,8 +26,8 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   stays stopped while the newer one runs.
 - `TouchpointLiveSync`: a 403 no longer refreshes the API key every time. A refused context post
   or reconnect ticket refreshes it once. A refused handshake refreshes it once and retries at once,
-  then backs off, refreshing again only after every five refusals until a socket opens. A 401 still
-  refreshes every time.
+  then backs off, refreshing again on every fifth refusal until a socket opens. A 401 on the
+  handshake or a context post still refreshes every time.
 
 ### Fixed
 

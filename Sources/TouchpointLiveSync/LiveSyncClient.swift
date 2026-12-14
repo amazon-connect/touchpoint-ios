@@ -309,8 +309,9 @@ public final class LiveSyncClient: LiveSyncControl {
     /// How long a fresh connection waits for its key. The service pushes it shortly after the socket
     /// opens, retrying for about two seconds.
     static let keyWait: Duration = .milliseconds(2500)
-    /// Refused handshakes between API-key refreshes, after the first refresh.
-    static let refusalsBetweenRefreshes = 5
+    /// After the first refresh, a still-refused handshake refreshes the API key on every this-many-th
+    /// refusal, until a socket opens.
+    static let refusalsPerRefresh = 5
     /// Consecutive 404s from the reconnect-ticket route.
     private var ticketNotFoundStreak = 0
     /// Set when a newer client for the same conversation took over. This client stays stopped while
@@ -611,21 +612,22 @@ public final class LiveSyncClient: LiveSyncControl {
                     if status == 401 { c.authFailed = true }
                     // A 403 answers a bad API key, a bad session key and a conversation the service
                     // does not know (yet) alike. Refresh the API key once and retry at once; after
-                    // that, back off without refreshing until a socket opens again, so a refusal that
-                    // a fresh key cannot fix never hammers the host's backend.
+                    // that, back off, refreshing only on every fifth refusal until a socket opens, so
+                    // a refusal a fresh key cannot fix never hammers the host's backend.
                     if status == 403 {
                         if !handshakeRefreshed {
                             handshakeRefreshed = true
                             refusalsSinceRefresh = 0
                             c.authFailed = true
                             retryAtOnce = true
-                        } else if refusalsSinceRefresh >= LiveSyncClient.refusalsBetweenRefreshes {
-                            // Still refused: refresh again now and then, so a key the host rotated
-                            // after the first refresh is picked up without a host call.
-                            refusalsSinceRefresh = 0
-                            c.authFailed = true
                         } else {
+                            // Still refused: refresh again on every fifth refusal, so a key the host
+                            // rotated after the first refresh is picked up without a host call.
                             refusalsSinceRefresh += 1
+                            if refusalsSinceRefresh >= LiveSyncClient.refusalsPerRefresh {
+                                refusalsSinceRefresh = 0
+                                c.authFailed = true
+                            }
                         }
                     }
                 }
@@ -633,7 +635,7 @@ public final class LiveSyncClient: LiveSyncControl {
             return true
         }
 
-        /// Whether a refused handshake has had its one API-key refresh since a socket last opened.
+        /// Whether a refused handshake has had its first API-key refresh since a socket last opened.
         var handshakeRefreshed = false
         /// Refused handshakes since the last refresh.
         var refusalsSinceRefresh = 0
@@ -1114,7 +1116,7 @@ public final class LiveSyncClient: LiveSyncControl {
     private func startKeyHoldIfNeeded() {
         cancelKeyHold()
         guard !connectionUsesTicket, sessionKeys.current == nil,
-              !registry.expectsNoKey(from: configuration.apiHost) else { return }
+              !registry.expectsNoKey(from: configuration.apiHost, conversation: configuration.conversationId) else { return }
         let connection = connectionID
         keyHold = Task { @MainActor [weak self, keyWaitClock] in
             do { try await keyWaitClock.sleep(for: Self.keyWait) } catch { return }
@@ -1142,8 +1144,8 @@ public final class LiveSyncClient: LiveSyncControl {
     /// Exchanges the session key for a single-use reconnect ticket:
     /// `POST /nlu/c/<deploymentKey>/connect-<language>/reconnect-ticket` with `{conversationId}`.
     ///
-    /// - A 403 (or a 401) refreshes the API key once and asks again; a second one means the service
-    ///   no longer takes this key, which is dropped.
+    /// - A 403 refreshes the API key once and asks again; a second one means the service no longer
+    ///   takes this key, which is dropped. A 401 refreshes once too, then backs off and keeps the key.
     /// - A 400 or an unreadable answer is asked again once, then the key is dropped: neither heals.
     /// - A 404 backs off; a second in a row drops the key (a service without the route).
     /// - 429, 5xx and network failures back off and keep the key.
@@ -1164,6 +1166,11 @@ public final class LiveSyncClient: LiveSyncControl {
                     refreshed = true
                     await credentials.invalidateLiveSyncCredentials()
                     continue
+                }
+                // A 401 speaks of the API key, not the session key: keep the key and try later.
+                guard status == 403 else {
+                    report(.httpFailure(statusCode: status, responseBody: nil))
+                    return .retryLater
                 }
                 return dropSessionKey(.httpFailure(statusCode: status, responseBody: nil))
             case .status(404):
@@ -1458,9 +1465,10 @@ public final class LiveSyncClient: LiveSyncControl {
 }
 
 /// Notification observer tokens, removable from a nonisolated `deinit`.
-private final class ObserverTokens: @unchecked Sendable {
+final class ObserverTokens: @unchecked Sendable {
     private let lock = NSLock()
     private var tokens: [NSObjectProtocol] = []
+    var isEmpty: Bool { lock.withLock { tokens.isEmpty } }
     func add(_ token: NSObjectProtocol) { lock.withLock { tokens.append(token) } }
     func removeAll() {
         let tokens = lock.withLock { let t = self.tokens; self.tokens = []; return t }

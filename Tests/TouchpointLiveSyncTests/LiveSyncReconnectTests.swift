@@ -127,9 +127,22 @@ extension LiveSyncStubBackedSuites {
             }
         }
 
+        @Test("A ticket 401 refreshes the API key once and keeps the session key")
+        func ticket401KeepsKey() async throws {
+            StubURLProtocol.reset()
+            StubURLProtocol.script([status(401), status(401), ticket(TestSecrets.ticketA)], forPathSuffix: "/reconnect-ticket")
+            let credentials = FakeCredentialSource(); let transports = FakeTransportFactory(); let clock = ManualClock()
+            let client = try await clientHoldingKey(credentials: credentials, transports: transports, clock: clock)
+            let second = try #require(await transports.waitFor(2))
+            #expect(query(second.request)["ticket"] == TestSecrets.ticketA)
+            #expect(client.sessionKey == TestSecrets.keyA)
+            #expect(await credentials.invalidations == 1)
+            client.disconnect()
+        }
+
         @Test("A ticket route that recovers after one refusal or one bad request keeps the key")
         func ticketHeals() async throws {
-            for first in [status(403), status(400), status(401)] {
+            for first in [status(403), status(400)] {
                 StubURLProtocol.reset()
                 StubURLProtocol.script([first, ticket(TestSecrets.ticketA)], forPathSuffix: "/reconnect-ticket")
                 let credentials = FakeCredentialSource(); let transports = FakeTransportFactory()
@@ -285,7 +298,7 @@ extension LiveSyncStubBackedSuites {
 
         // MARK: Refusals
 
-        @Test("A refused handshake refreshes the API key once and retries at once; later refusals back off without refreshing")
+        @Test("A refused handshake refreshes the API key and retries at once; later refusals back off and refresh only on every fifth")
         func handshakeRefusal() async throws {
             StubURLProtocol.reset()
             let credentials = FakeCredentialSource(); let transports = FakeTransportFactory(); let clock = ManualClock()
@@ -302,7 +315,7 @@ extension LiveSyncStubBackedSuites {
             // Still refused: every few refusals the key is refreshed again, in case the host rotated it.
             // `second` was the first refusal after the refresh; these are the rest of the run that
             // does not refresh.
-            let quiet = LiveSyncClient.refusalsBetweenRefreshes
+            let quiet = LiveSyncClient.refusalsPerRefresh - 1
             var last = third
             for n in 4...(2 + quiet) {
                 last.end(error: .httpFailure(statusCode: 403, responseBody: nil))
@@ -407,9 +420,33 @@ extension LiveSyncStubBackedSuites {
                 client.disconnect()
             }
             try await run(TestSecrets.conversation, expectHold: true)
-            try await run(other, expectHold: true)          // one keyless conversation is not enough
+            try await run(TestSecrets.conversation, expectHold: false)   // this conversation already waited
+            try await run(other, expectHold: true)          // one keyless conversation is not enough for the host
             try await run("5b2c8f10-4d3e-4a61-9c7b-2e8f1a0d6c43", expectHold: false)
             #expect(wait.requested.count == 2)
+        }
+
+        @Test("A Keychain delete refused while the device is locked is asked again on each unlock, unless a key is held again")
+        func deleteRetriedOnUnlock() async throws {
+            StubURLProtocol.reset()
+            let center = NotificationCenter(); let unlocked = Notification.Name("test.unlocked")
+            let registry = LiveSyncConversationRegistry(unlock: (center, unlocked))
+            let keychain = FakeKeychain()
+            let transports = FakeTransportFactory()
+            let client = try makeTestClient(transports: transports, sessionKeyStore: keychain, registry: registry)
+            client.connect()
+            let t = try #require(await transports.waitFor(1)); t.opened(); t.frame(TestSecrets.keyFrame(TestSecrets.keyA))
+            #expect(await eventually { await keychain.string(item) != nil })
+            await keychain.failNextDeletes(2)
+            await client.teardown()
+            await client.settleSessionKeyStoreForTesting()
+            #expect(await keychain.string(item) != nil, "the locked device refused the delete")
+            center.post(name: unlocked, object: nil)
+            await client.settleSessionKeyStoreForTesting()
+            #expect(await keychain.string(item) != nil, "refused again")
+            center.post(name: unlocked, object: nil)
+            await client.settleSessionKeyStoreForTesting()
+            #expect(await keychain.string(item) == nil, "a repeated failure asks again on the next unlock")
         }
 
         @Test("A key that arrives before the socket reports open means there is nothing to wait for")

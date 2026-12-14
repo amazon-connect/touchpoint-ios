@@ -502,7 +502,8 @@ How it behaves:
 - **The session key.** The service issues the conversation a session key on the first connection,
   and the SDK presents it on every request and reconnect. Pass `sessionKeyStore:` (the keychain
   the rest of the SDK uses) so a relaunch reads it back: the service issues only a few per
-  conversation. If your app posts Live Sync Script steps itself, add `client.sessionKey` as the
+  conversation. If your app posts Live Sync Script steps itself, add `client.sessionKey` (set once the
+  client has connected) as the
   `nlx-session-key` header, or the service may refuse them. The
   [security guide](docs/SECURITY-GUIDE.md#the-session-key) has the details.
 - **One client per contact.** The SDK runs one client per contact at a time: connecting a client

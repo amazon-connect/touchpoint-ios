@@ -146,11 +146,12 @@ final class StubGate: @unchecked Sendable {
     private let lock = NSLock()
     private var open = false
     private var waiting: [@Sendable () -> Void] = []
-    private(set) var arrived = 0
+    private var _arrived = 0
+    var arrived: Int { lock.withLock { _arrived } }
 
     func whenOpen(_ answer: @escaping @Sendable () -> Void) {
         let now: Bool = lock.withLock {
-            arrived += 1
+            _arrived += 1
             if open { return true }
             waiting.append(answer)
             return false
