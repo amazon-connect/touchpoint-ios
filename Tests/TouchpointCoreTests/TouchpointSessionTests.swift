@@ -1816,7 +1816,8 @@ struct ConnectingDuringVendTests {
         await session.end()
         try await session.startChat(credentials: Self.chat)
         #expect(await eventually { session.state == .connected })
-        gate.release(Self.chat)
+        // The same contact, but a token of its own, so an overwrite would show.
+        gate.release(ChatContactCredentials(contactID: Self.chat.contactID, participantID: "p", participantToken: "stale-tok", expiresAt: nil))
         await #expect(throws: TouchpointError.self) { try await starting.value }
         #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == Self.chat)
     }
@@ -1835,11 +1836,41 @@ struct ConnectingDuringVendTests {
         #expect(await eventually { newer.isWaiting })
         for i in 0..<80 { _ = try await session.send("m\(i)") }   // a long recording window
         newer.release(Self.chat)
-        abandoned.release(Self.chat)                               // lands while the newer start records
+        abandoned.release(ChatContactCredentials(contactID: Self.chat.contactID, participantID: "p",
+                                                 participantToken: "stale-tok", expiresAt: nil))   // lands while the newer start records
         await #expect(throws: TouchpointError.self) { try await starting.value }
         try await restarting.value
         #expect(await eventually { session.state == .connected })
         #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == Self.chat)
+    }
+
+    @Test("A start ended while recording forgets the credentials it kept, even after a newer start kept another contact's")
+    func cancelledStartForgetsWhatItKept() async throws {
+        let other = ChatContactCredentials(contactID: "host-chat-other", participantID: "p", participantToken: "tok-o", expiresAt: nil)
+        var landed = 0
+        for yields in stride(from: 0, to: 240, by: 3) {
+            let t = StubTransport()
+            let (session, broker, _, pump) = try await makeRig(transport: t)
+            let gate = CredentialGate<ChatContactCredentials>()
+            let starting = Task { try await session.startChat { try await gate.next() } }
+            #expect(await eventually { gate.isWaiting })
+            for i in 0..<80 { _ = try await session.send("m\(i)") }
+            gate.release(Self.chat)
+            for _ in 0..<yields { await Task.yield() }
+            let kept = await broker.storedChatCredentials(contactID: Self.chat.contactID) != nil && session.contactID == nil
+            await session.end()
+            let restarting = Task { try await session.startChat(credentials: other) }
+            let started = (try? await starting.value) != nil
+            try? await restarting.value
+            if kept, !started {
+                landed += 1
+                #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == nil, "the abandoned start's token stayed")
+                #expect(await broker.storedChatCredentials(contactID: other.contactID) == other)
+            }
+            await session.end()
+            pump.cancel()
+        }
+        #expect(landed > 0, "the end never landed after the credentials were kept")
     }
 
     @Test("A stored contact can be resumed after end() cancelled a start, and ending it then tears it down")

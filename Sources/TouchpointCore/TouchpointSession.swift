@@ -308,7 +308,7 @@ public final class TouchpointSession {
             // so an abandoned start never writes them over a newer start's for the same contact.
             if let chat = credentials as? ChatContactCredentials {
                 _ = await broker.adoptChatContact(chat)
-                credentialsKeptBy = (id, generation)
+                credentialsKeptBy[id] = generation
                 guard generation == startGeneration else {
                     throw TouchpointError.invalidConfiguration("start was cancelled by end() while the conversation was being recorded")
                 }
@@ -334,8 +334,8 @@ public final class TouchpointSession {
             failDeliveries(recorded)
             // No contact was joined, so credentials this start kept for `resume(contactID:)` go too,
             // unless a newer start has since kept its own for the same contact.
-            if let vendedID, let kept = credentialsKeptBy, kept.contactID == vendedID, kept.generation == generation {
-                credentialsKeptBy = nil
+            if let vendedID, credentialsKeptBy[vendedID] == generation {
+                credentialsKeptBy[vendedID] = nil
                 await broker.forgetContactCredentials(contactID: vendedID)
             }
             // A start that `end()` cancelled is already `.idle`, its held messages already failed,
@@ -349,6 +349,7 @@ public final class TouchpointSession {
             throw error
         }
         contactID = id
+        credentialsKeptBy[id] = nil      // the contact is live; its end forgets them
         self.modality = modality
         self.credentials = credentials
         self.transport = transport
@@ -911,8 +912,9 @@ public final class TouchpointSession {
     /// Bumped by every `start` and by an `end()` that arrives during one's vend (see `start`).
     private var startGeneration: UInt = 0
     private var isStarting = false
-    /// The start that last kept chat credentials, so only that start forgets them if it fails.
-    private var credentialsKeptBy: (contactID: String, generation: UInt)?
+    /// Which start kept each contact's chat credentials while it had not yet joined, so a start
+    /// that fails forgets only what it kept, not what a newer start kept for the same contact.
+    private var credentialsKeptBy: [String: UInt] = [:]
     /// Messages sent while the starting contact's credentials resolve; see `queue(_:)`.
     private var heldMessages: [StoredMessage] = []
 
