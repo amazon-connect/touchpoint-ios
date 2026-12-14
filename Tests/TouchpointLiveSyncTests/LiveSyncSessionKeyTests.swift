@@ -34,7 +34,7 @@ extension LiveSyncStubBackedSuites {
                                                       channel: try LiveSyncChannel(locale: Locale(identifier: "en_US")))
             let credentials = LiveSyncCredentials(deploymentKey: "deployment-key", apiKey: "api", expiresAt: nil)
             #expect(try configuration.reconnectTicketURL(credentials: credentials).absoluteString
-                    == "https://nlu.acxd.connect.us-west-2.amazonaws.com/nlu/c/deployment-key/connect-en-US/reconnect-ticket")
+                    == "https://\(configuration.apiHost)/nlu/c/deployment-key/connect-en-US/reconnect-ticket")
         }
 
         @Test("The key frame is taken for this conversation, and never reaches a handler or the error callback")
