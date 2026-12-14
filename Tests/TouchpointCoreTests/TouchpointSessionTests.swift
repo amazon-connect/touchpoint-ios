@@ -99,6 +99,19 @@ actor StubTransport: ContactTransport {
     func push(_ e: TransportEvent) { yield(e) }
 }
 
+/// A Live Sync control whose suspend waits until released, to hold a start inside that call.
+final class GatedLiveSync: LiveSyncControl, @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiter: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { lock.withLock { waiter != nil } }
+    func suspendDispatch(reason: DispatchChangeReason) async {
+        await withCheckedContinuation { c in lock.withLock { waiter = c } }
+    }
+    func release() { lock.withLock { waiter?.resume(); waiter = nil } }
+    func resumeDispatch() async {}
+    func teardown() async {}
+}
+
 final class RecordingLiveSync: LiveSyncControl, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var calls: [String] = []
@@ -691,6 +704,8 @@ struct TouchpointSessionTests {
         try await session.startChat(ChatContactRequest(displayName: "a"))
         _ = await eventually { session.state == .connected }
         let id = try await session.send("pay my bill")        // stub transport never acks
+        // The server can echo it only once it has been sent.
+        #expect(await eventually { await t.sent.contains { $0.clientMessageID == id } })
         // The server echo of that message arrives via the live stream (e.g. after a reconnect replay).
         await t.push(.messageReceived(StoredMessage(clientMessageID: UUID(), serverMessageID: "srv-7", body: "pay my bill", direction: .outbound, participantRole: .customer, sequence: 70, deliveryState: .sent)))
         #expect(await eventually { (await collector.events).contains { if case .deliveryStateChanged(let u) = $0 { u.clientMessageID == id && u.state == .sent } else { false } } })
@@ -1903,6 +1918,67 @@ struct ConnectingDuringVendTests {
         gate.release(Self.chat)
         try await starting.value
         #expect(await eventually { await t.sent.contains { $0.clientMessageID == mine } }, "the new 'yes' was sent, not taken for the old one")
+    }
+
+    @Test("A row an earlier run of the app sent is matched to the server's copy, not sent again, on a supplied start")
+    func suppliedChatAdoptsARowAnEarlierRunSent() async throws {
+        let keychain = InMemoryKeychainStore()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tp-vendwin-\(UUID().uuidString)")
+        let store = try await ConversationStore(containerURL: dir, keychain: keychain)
+        try await store.upsertConversation(contactID: Self.chat.contactID, modality: .chat)
+        let old = UUID()
+        try await store.append(contactID: Self.chat.contactID, message: StoredMessage(clientMessageID: old, body: "pay my bill",
+            direction: .outbound, participantRole: .customer, deliveryState: .sending))
+        let t = StubTransport()
+        await t.setTranscriptPage(TranscriptPage(messages: [StoredMessage(clientMessageID: UUID(), serverMessageID: "s-1", body: "pay my bill",
+            direction: .outbound, participantRole: .customer, sequence: 1, deliveryState: .sent)], participantEvents: [], nextToken: nil))
+        let session = TouchpointSession(broker: CredentialBroker(backend: ScriptedBackend(), keychain: keychain), store: store, transports: [.chat: t])
+        try await session.startChat(credentials: Self.chat)
+        #expect(await eventually { session.dispatchState == .enabled })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(await t.sent.isEmpty, "not sent a second time")
+        let rows = try await session.transcript().filter { $0.body == "pay my bill" }
+        #expect(rows.count == 1 && rows.first?.clientMessageID == old && rows.first?.deliveryState == .sent)
+    }
+
+    @Test("Once a supplied chat has sent, the server's echo of a send is matched to it again: one bubble")
+    func suppliedChatAdoptsItsOwnEchoAfterSending() async throws {
+        let t = StubTransport(); await t.setEchoBeforeAck(true); await t.setAutoAck(true)
+        let (session, _, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        try await session.startChat(credentials: Self.chat)
+        #expect(await eventually { session.dispatchState == .enabled })
+        _ = try await session.send("hi")
+        #expect(await eventually {
+            let rows = (try? await session.transcript().filter { $0.body == "hi" }) ?? []
+            return rows.count == 1 && rows.first?.deliveryState == .sent
+        })
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(try await session.transcript().filter { $0.body == "hi" }.count == 1)
+    }
+
+    @Test("end() while Live Sync is being told to suspend ends cleanly, with no dispatch event after the end")
+    func endWhileSuspendingLiveSync() async throws {
+        let t = StubTransport()
+        let (session, _, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let liveSync = GatedLiveSync()
+        session.register(liveSync: liveSync)
+        let starting = Task { try await session.startChat(credentials: Self.chat) }
+        #expect(await eventually { liveSync.isWaiting })
+        await session.end()
+        liveSync.release()
+        await #expect(throws: TouchpointError.self) { try await starting.value }
+        #expect(await t.connectCalls == 0)
+        let late = EventCollector(); let stream = session.events
+        let p = Task { for await e in stream { await late.add(e) } }
+        defer { p.cancel() }
+        try? await Task.sleep(for: .milliseconds(30))
+        let events = await late.events
+        let endedAt = events.lastIndex { if case .contactEnded = $0 { true } else { false } }
+        let dispatchAfterEnd = endedAt.map { i in events[(i + 1)...].contains { if case .liveSyncDispatchChanged = $0 { true } else { false } } } ?? false
+        #expect(!dispatchAfterEnd, "\(events)")
+        #expect(session.dispatchState == .enabled)
     }
 
     @Test("Supplied voice credentials are a new call: dispatch stays enabled and no transcript is read")

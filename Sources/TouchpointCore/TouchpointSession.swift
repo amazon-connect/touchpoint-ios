@@ -330,6 +330,7 @@ public final class TouchpointSession {
             while !heldMessages.isEmpty {
                 let message = heldMessages.removeFirst()
                 recorded.append(message.clientMessageID)
+                neverSent.insert(message.clientMessageID)
                 try await store.append(contactID: id, message: message)
                 guard generation == startGeneration else {
                     throw TouchpointError.invalidConfiguration("start was cancelled by end() while the conversation was being recorded")
@@ -373,9 +374,6 @@ public final class TouchpointSession {
         dispatch = rejoinable ? .suspended : .enabled
         dispatchReason = rejoinable ? .resumedUnreconciled : nil
         needsReconciliation = rejoinable
-        // Nothing in this contact's outbox has been sent from here, so an outbound message in its
-        // history is never one of ours whose acknowledgement was lost.
-        outboxNeverSent = rejoinable
         if rejoinable { emit(.liveSyncDispatchChanged(.suspended, reason: .resumedUnreconciled)) }
         startPump(transport)
         // From here the contact exists, so an `end()` must tear it down like any other rather
@@ -661,6 +659,7 @@ public final class TouchpointSession {
     }
 
     private func enqueue(_ message: StoredMessage, contactID: String) async throws -> UUID {
+        neverSent.insert(message.clientMessageID)
         try await store.append(contactID: contactID, message: message)
         // The optimistic echo is an event like any other: a UI bound only to `events` must show the
         // bubble now, not when it next rebuilds from the store.
@@ -703,7 +702,6 @@ public final class TouchpointSession {
         repeat {
             flushRequested = false
             guard live, let contactID, let transport else { return }
-            outboxNeverSent = false     // from here a server echo may be one of these sends
             let pending: [StoredMessage]
             do {
                 // One read for both lists. Two separate reads let a message appended between them
@@ -729,6 +727,7 @@ public final class TouchpointSession {
                     inFlight[m.clientMessageID] = nil                                           // lost on a live socket: resend
                 }
                 inFlight[m.clientMessageID] = .now
+                neverSent.remove(m.clientMessageID)   // from here a server echo may be this send
                 do {
                     try await transport.send(OutboundMessage(clientMessageID: m.clientMessageID, body: m.body,
                                                              interactiveResponse: Self.interactiveResponse(of: m)))
@@ -897,8 +896,10 @@ public final class TouchpointSession {
     /// Set by `resume()`, `.disconnected` and a start on supplied chat credentials; consumed on the
     /// next `.connected` to pull the server transcript.
     private var needsReconciliation = false
-    /// The contact's outbox has not been flushed yet on a start that reads the transcript first.
-    private var outboxNeverSent = false
+    /// Outbox rows written by this session and not yet handed to the transport. A message the
+    /// server holds can be one of ours whose acknowledgement was lost only if it was sent, so these
+    /// are never matched to one; rows an earlier run of the app sent still are.
+    private var neverSent: Set<UUID> = []
     private var reconcileAttempt = 0
     private var reconcileRetry: Task<Void, Never>?
     private var flushTask: Task<Void, Never>?
@@ -1299,7 +1300,7 @@ public final class TouchpointSession {
     /// an **inbound** one — what ``onIncomingMessages`` reports — and `nil` otherwise.
     @discardableResult
     private func appendAndEmit(contactID: String, _ message: StoredMessage) async throws -> Message? {
-        switch try await store.append(contactID: contactID, message: message, adoptingEcho: !outboxNeverSent) {
+        switch try await store.append(contactID: contactID, message: message, notAdopting: neverSent) {
         case .appended:
             let new = Message(message)
             emit(.messageReceived(new))
@@ -1415,7 +1416,7 @@ public final class TouchpointSession {
         transport = nil
         credentials = nil
         needsReconciliation = false
-        outboxNeverSent = false
+        neverSent.removeAll()
         state = .ended(reason)
         emit(.contactEnded(reason: reason))
         // Keep only the terminal events: a surface opening after the end should see that it ended,
