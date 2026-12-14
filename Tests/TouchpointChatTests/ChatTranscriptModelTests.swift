@@ -56,7 +56,7 @@ struct ChatTranscriptModelTests {
         model.setInitial([], hasMore: false)      // a first page landed: announcements are meaningful
         #expect(model.pendingAnnouncement == nil)
         model.ingest(.messageReceived(msg("hello", .inbound, seq: 1)))
-        #expect(model.pendingAnnouncement == "hello", "web speaks the message's words (CV-3)")
+        #expect(model.pendingAnnouncement == "hello", "web speaks the message's words")
         model.clearAnnouncement()
         #expect(model.pendingAnnouncement == nil)
         // Our own echo is not announced: the user just typed it.
@@ -272,13 +272,13 @@ struct ChatTranscriptModelTests {
         for (a, b) in zip(scales, scales.dropFirst()) { #expect(b > a) }
     }
 
-    @Test("The chat surface takes an optional header: a title and a close action, as every screen in the design has one")
+    @Test("The chat surface takes an optional header: a title and a close action")
     func headerConfiguration() {
         var header = ChatHeader(title: "Acme Assistant")
         #expect(header.title == "Acme Assistant")
         header.title = "Acme Support"
         #expect(header.title == "Acme Support")
-        #expect(ChatHeader().title == nil)   // the template draws no title
+        #expect(ChatHeader().title == nil)   // no default title
         // The close control exists exactly when the host supplies an action for it; there is no
         // separate flag that could promise a button and then render nothing.
     }

@@ -156,17 +156,24 @@ func makeTestClient(
     idleClock: any LiveSyncSleeping = HeldClock(),
     idleReconnectThreshold: Duration? = nil,
     staleContactThreshold: Duration? = nil,
+    sessionKeyStore: (any KeychainStore)? = nil,
+    registry: LiveSyncConversationRegistry = LiveSyncConversationRegistry(),
+    keyWaitClock: any LiveSyncSleeping = ManualClock(),
+    now: @escaping @Sendable () -> Date = { Date() },
     configuration: LiveSyncConfiguration? = nil
 ) throws -> LiveSyncClient {
     let config = try configuration ?? LiveSyncConfiguration(
         region: "us-west-2",
         conversationId: "4411ca47-96d8-4bc8-88d8-1b7a6a1dcd98",
         channel: LiveSyncChannel(locale: Locale(identifier: "en_US")))
+    // A fresh registry per client unless a test shares one: the process-wide one would carry keys and
+    // ownership from test to test.
     return LiveSyncClient(configuration: config, credentials: credentials, consent: consent,
                           reconnection: reconnection, autoConnect: false,
                           urlSession: session, transports: transports, clock: clock,
                           idleClock: idleClock, idleReconnectThreshold: idleReconnectThreshold,
-                          staleContactThreshold: staleContactThreshold)
+                          staleContactThreshold: staleContactThreshold, sessionKeyStore: sessionKeyStore,
+                          registry: registry, keyWaitClock: keyWaitClock, now: now)
 }
 
 @MainActor
@@ -200,4 +207,68 @@ extension LiveSyncClient {
     func advertiseForTesting(_ names: String...) {
         adoptAdvertisedContext(LiveSyncContext(actions: names.map { LiveSyncAction($0, description: $0, schema: ["type": "object"]) }))
     }
+}
+
+/// A keychain that records what was stored and how, and can refuse reads (a locked device).
+actor FakeKeychain: KeychainStore {
+    private(set) var items: [String: Data] = [:]
+    private(set) var accessibility: [String: KeychainAccessibility] = [:]
+    private(set) var reads = 0
+    private(set) var deletes: [String] = []
+    /// The next `n` reads throw, as `SecItemCopyMatching` does while the device is locked.
+    var failingReads = 0
+
+    init(_ seed: [String: String] = [:]) {
+        items = seed.mapValues { Data($0.utf8) }
+    }
+
+    func failNextReads(_ n: Int) { failingReads = n }
+
+    private var heldRead: CheckedContinuation<Void, Never>?
+    private var holdNext = false
+    /// The next read waits until `releaseRead()`, so a test can act while it is in flight.
+    func holdNextRead() { holdNext = true }
+    func releaseRead() { heldRead?.resume(); heldRead = nil }
+    var readIsHeld: Bool { heldRead != nil }
+
+    func get(_ key: String) async throws -> Data? {
+        reads += 1
+        if holdNext {
+            holdNext = false
+            await withCheckedContinuation { heldRead = $0 }
+        }
+        if failingReads > 0 { failingReads -= 1; throw TouchpointError.persistenceFailure("errSecInteractionNotAllowed") }
+        return items[key]
+    }
+
+    func set(_ value: Data, for key: String, accessibility: KeychainAccessibility) async throws {
+        items[key] = value
+        self.accessibility[key] = accessibility
+    }
+
+    var failingDeletes = 0
+    func failNextDeletes(_ n: Int) { failingDeletes = n }
+
+    func delete(_ key: String) async throws {
+        deletes.append(key)
+        if failingDeletes > 0 { failingDeletes -= 1; throw TouchpointError.persistenceFailure("errSecInteractionNotAllowed") }
+        items[key] = nil
+    }
+
+    func string(_ key: String) -> String? { items[key].flatMap { String(data: $0, encoding: .utf8) } }
+}
+
+/// Session keys and tickets in the server's shape: 32 random bytes, base64url, unpadded.
+enum TestSecrets {
+    static let keyA = "kA0kA0kA0kA0kA0kA0kA0kA0kA0kA0kA0kA0kA0kA0k"
+    static let keyB = "kB1kB1kB1kB1kB1kB1kB1kB1kB1kB1kB1kB1kB1kB1k"
+    static let ticketA = "tA2tA2tA2tA2tA2tA2tA2tA2tA2tA2tA2tA2tA2tA2t"
+    static let ticketB = "tB3tB3tB3tB3tB3tB3tB3tB3tB3tB3tB3tB3tB3tB3t"
+    static let conversation = "4411ca47-96d8-4bc8-88d8-1b7a6a1dcd98"
+
+    static func keyFrame(_ key: String, conversationId: String = conversation) -> String {
+        #"{"classification":"liveSyncSessionKey","conversationId":"\#(conversationId)","sessionKey":"\#(key)"}"#
+    }
+
+    static func ticketBody(_ ticket: String) -> Data { Data(#"{"ticket":"\#(ticket)"}"#.utf8) }
 }

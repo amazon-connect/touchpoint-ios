@@ -3,7 +3,7 @@ import SwiftUI
 /// The conversation's three parts: the content (the welcome group, or the transcript), the choices,
 /// and the composer. One layout hosts both the welcome screen and the transcript, so the composer
 /// keeps its identity, its focus and the keyboard when the first message turns the one into the
-/// other (c53). Each child is tagged with its ``Role``.
+/// other. Each child is tagged with its ``Role``.
 ///
 /// - **Transcript:** the content takes what the choices and the composer leave; then the choices,
 ///   then the composer at the bottom.
@@ -47,7 +47,7 @@ struct ConversationLayout: Layout {
                 y += composer
             }
             // No gap after the composer: its own outer padding is web's `space-y-2` (8pt) between
-            // the input and the choices. Adding `accessorySpacing` here made it 16, which is c44.
+            // the input and the choices. Adding `accessorySpacing` here made it 16.
             let accessorySpan = accessory.map { y...(y + $0) }
             return Arrangement(content: contentSpan, accessory: accessorySpan, composer: composerSpan, isInline: true)
         }

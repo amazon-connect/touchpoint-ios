@@ -50,7 +50,7 @@ public struct TouchpointChatView: View {
 
     /// - Parameters:
     ///   - header: Title bar drawn by the SDK. `nil` draws a bar only if there is a control to put in
-    ///     it (close, restart, settings); the template has no title.
+    ///     it (close, restart, settings); there is no default title.
     ///   - actions: Host hooks; each adds exactly one control (see `TouchpointChatActions`).
     ///   - onClose: Called by the header's close control. The host decides what closing means —
     ///     collapsing a dock, dismissing a sheet — because only it owns the container.
@@ -95,7 +95,7 @@ public struct TouchpointChatView: View {
     }
 
     /// The host's actions with restart wrapped, so the end a restart causes is not reported as the
-    /// contact ending (CV-2).
+    /// contact ending.
     private var wrappedActions: TouchpointChatActions {
         var wrapped = actions
         if let restart = actions.onRestart {
@@ -209,7 +209,7 @@ public struct TouchpointChatView: View {
     }
 }
 
-/// Decides whether a `.contactEnded` the view sees is a contact ending now (CV-2). The session
+/// Decides whether a `.contactEnded` the view sees is a contact ending now. The session
 /// replays an earlier end to a new subscriber, and a restart ends a contact on the way to the next;
 /// neither is what a host's `onContactEnded` means.
 struct ContactEndReporter: Equatable {
@@ -258,7 +258,7 @@ struct TouchpointChatModifier: ViewModifier {
             content
         case .sheet(let detents):
             content.sheet(isPresented: $isPresented) {
-                // No default title: the template's sheet is controls only. The close control alone
+                // No default title: the sheet is controls only. The close control alone
                 // makes the bar appear.
                 TouchpointChatView(session: session, theme: theme, header: header, actions: actions,
                                    onClose: { isPresented = false }, options: options, views: views)

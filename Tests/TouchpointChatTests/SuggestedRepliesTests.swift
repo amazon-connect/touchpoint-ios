@@ -5,7 +5,7 @@ import TouchpointCore
 
 #if canImport(UIKit)
 
-/// The suggested replies (design-05…12), as web's stacked full-width rows.
+/// The suggested replies, as web's stacked full-width rows.
 @Suite("Suggested replies")
 @MainActor
 struct SuggestedRepliesTests {

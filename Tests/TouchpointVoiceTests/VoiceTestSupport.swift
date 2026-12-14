@@ -22,7 +22,7 @@ final class FakeMeetingSession: ChimeMeetingSessionDriving, @unchecked Sendable 
     var started: [VoiceStartParameters] { lock.withLock { _started } }
     var stopCount: Int { lock.withLock { _stopCount } }
     var muteCalls: [Bool] { lock.withLock { _muteCalls } }
-    /// Remote-playback mute requests, in order — the Speakers control (VO-4).
+    /// Remote-playback mute requests, in order — the Speakers control.
     var playbackMuteCalls: [Bool] { lock.withLock { _playbackMuteCalls } }
     var chosenDevices: [VoiceAudioDevice] { lock.withLock { _chosenDevices } }
     var devices: [VoiceAudioDevice] { get { lock.withLock { _devices } } set { lock.withLock { _devices = newValue } } }
@@ -126,7 +126,7 @@ func eventuallyOnMain(_ timeout: Duration = .seconds(2), _ cond: @MainActor () a
     return await cond()
 }
 
-/// A sleeper that suspends the first-join timeout until a test explicitly `fire()`s it, so VO-5 is
+/// A sleeper that suspends the first-join timeout until a test explicitly `fire()`s it, so the timeout is
 /// proven without waiting 30 s. Mirrors `HeldClock` in the Live Sync tests.
 final class HeldVoiceClock: VoiceSleeping, @unchecked Sendable {
     private let lock = NSLock()

@@ -53,7 +53,7 @@ public final class TouchpointVoiceCall {
     }
     /// Fires when the microphone state changes — from the app, the system call UI, or an interruption.
     public var onMuteChange: (@MainActor (Bool) -> Void)?
-    /// Whether the customer hears the other side — the Speakers control (VO-4). `true` is playback
+    /// Whether the customer hears the other side — the Speakers control. `true` is playback
     /// on, web's default. Drives the full-screen view's Speakers toggle; a host that hides the view
     /// reads it for its own. Mutes *remote playback*, never the microphone.
     public private(set) var speakersOn = true {
@@ -267,7 +267,7 @@ public final class TouchpointVoiceCall {
     /// Mutes through CallKit, so the system UI agrees.
     public func setMuted(_ muted: Bool) async throws { try await manager.setMuted(muted) }
 
-    /// Turns the other side's audio on or off — the Speakers control (VO-4). Mutes *remote
+    /// Turns the other side's audio on or off — the Speakers control. Mutes *remote
     /// playback* in the media session, never the microphone, and does not go through CallKit (the
     /// system call UI has no speaker-playback concept of its own). Safe in any state; the request is
     /// remembered and applied when media starts if the call is still connecting.

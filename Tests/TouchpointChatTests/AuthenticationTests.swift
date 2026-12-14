@@ -396,9 +396,9 @@ struct AuthenticationSessionTests {
     }
 }
 
-// MARK: - I11: https sign-in redirects (universal links behind iOS 17.4 `Callback.https`)
+// MARK: - https sign-in redirects (universal links behind iOS 17.4 `Callback.https`)
 
-@Suite("Authentication: redirect callback choice (I11)")
+@Suite("Authentication: redirect callback choice")
 struct AuthenticationCallbackChoiceTests {
     @Test("A custom scheme is used as-is, whether or not the OS supports https callbacks")
     func customScheme() throws {
@@ -429,7 +429,7 @@ struct AuthenticationCallbackChoiceTests {
     }
 }
 
-@Suite("Authentication: https redirect flow (I11)", .serialized)
+@Suite("Authentication: https redirect flow", .serialized)
 struct AuthenticationHTTPSFlowTests {
     private let httpsRedirect = URL(string: "https://app.acmebank.com/auth")!
 
@@ -480,9 +480,9 @@ struct AuthenticationHTTPSFlowTests {
     }
 }
 
-// MARK: - I6: surface the sign-in redirect/state rejection to the host (not only the card)
+// MARK: - Surface the sign-in redirect/state rejection to the host (not only the card)
 
-@Suite("Authentication: security rejection surfaced (I6)", .serialized)
+@Suite("Authentication: security rejection surfaced", .serialized)
 struct AuthenticationSecurityRejectionTests {
     @Test("A redirect or state mismatch is surfaced as a securityRejection, without relaying")
     func mismatchSurfacesSecurityRejection() async throws {

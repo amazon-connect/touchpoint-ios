@@ -97,7 +97,7 @@ struct SVGPathParserTests {
     #endif
 }
 
-/// Web's `TextButton`: 56 tall at the default size, and it still grows with the text (design QA c08).
+/// Web's `TextButton`: 56 tall at the default size, and it still grows with the text.
 @Suite("Text button")
 @MainActor
 struct TextButtonStyleTests {

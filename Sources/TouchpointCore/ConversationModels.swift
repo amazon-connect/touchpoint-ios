@@ -171,7 +171,7 @@ public struct ConversationRecord: Sendable, Equatable {
 // MARK: - Redaction
 // The default reflection-based `String(describing:)` / `String(reflecting:)` would print every
 // stored field, including message bodies, display names and participant ids. These conformances
-// keep conversation content and PII out of any log, matching the Android SDK's `toString` list.
+// keep conversation content and PII out of any log.
 
 extension Participant: CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String { "Participant(role: \(role), id: <redacted>, displayName: <redacted>)" }

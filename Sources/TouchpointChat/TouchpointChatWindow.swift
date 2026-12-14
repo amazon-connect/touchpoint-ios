@@ -43,7 +43,7 @@ struct ChatWindowModifier<Panel: View>: ViewModifier {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Only the phone's bottom-half dock insets the host content below it; the tablet
-                // right-half panel (TB-3) overlays the trailing edge and leaves the host as it is.
+                // right-half panel overlays the trailing edge and leaves the host as it is.
                 if isPresented, mode == .half, tabletHalfWidth == nil {
                     Color.clear.frame(height: Self.halfHeight(size.height))
                 }
@@ -76,7 +76,7 @@ struct ChatWindowModifier<Panel: View>: ViewModifier {
         return CGSize(width: width, height: max(0, min(420, s.height * 0.45)))
     }
 
-    /// TB-3: on a tablet-width window the `.half` panel is the right half (632 from 1280), full
+    /// On a tablet-width window the `.half` panel is the right half (632 from 1280), full
     /// height; `nil` on a phone, where `.half` stays the bottom-half dock. Web's `grid-cols-2` /
     /// `xl:grid-cols-[1fr_632px]` sized from the window.
     private var tabletHalfWidth: CGFloat? {
@@ -131,7 +131,7 @@ struct ChatWindowModifier<Panel: View>: ViewModifier {
     }
 
     /// The phone's bottom-half dock: `.half` where the window is too narrow for the tablet's
-    /// right-half panel (TB-3).
+    /// right-half panel.
     static func isBottomDock(mode: TouchpointChatWindowMode, windowWidth: CGFloat) -> Bool {
         mode == .half && WideLayout.halfPanelWidth(windowWidth: windowWidth) == nil
     }

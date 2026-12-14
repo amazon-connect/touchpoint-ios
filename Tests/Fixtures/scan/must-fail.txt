@@ -7,3 +7,4 @@ json-account: "accountId": "123456789012"
 prose-account: the AWS account 123456789012 hosts it
 query-account: https://example.test/console?account=123456789012
 session-token: aws_session_token = IQoJb3JpZ2luX2VjEXAMPLEexampleEXAMPLEexample
+nlx-session-key: kQ7rXw2pL9vN4sT1yB8mC3dF6gH0jK5zA2eR7uI9oP1

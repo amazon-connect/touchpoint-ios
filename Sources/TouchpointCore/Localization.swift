@@ -1,7 +1,7 @@
 import Foundation
 
 /// Host-facing localisation configuration — Touchpoint web's `languageCode` and `copy`
-/// (`TouchpointConfiguration`), in the SDK's terms (gaps LN-1, OP-7).
+/// (`TouchpointConfiguration`), in the SDK's terms.
 ///
 /// - ``languageCode`` forces the UI language the way web's `languageCode` does; left unset, the SDK
 ///   follows the device language, resolved with web's own rules (see ``TouchpointStrings``).
@@ -9,10 +9,8 @@ import Foundation
 ///   translation. Keys are the catalog identifiers (`"touchpoint.*"`); whatever string the host
 ///   supplies is shown verbatim, in whatever language the host wrote it.
 ///
-/// **Deviation (Android):** Android has no programmatic string-override call — a host redefines a
-/// `touchpoint_*` string *resource* and Android's resource overlay wins. iOS has no equivalent
-/// overlay for a Swift package's String Catalog consumed by a host, so the same capability is a
-/// programmatic map here. The capability (override any SDK string) is identical.
+/// iOS has no resource overlay for a Swift package's String Catalog consumed by a host, so the
+/// capability (override any SDK string) is a programmatic map here.
 ///
 /// Thread-safe: values are read while rendering (main actor) and may be set from anywhere.
 public enum TouchpointCopy {
@@ -47,7 +45,7 @@ public enum TouchpointCopy {
 /// name), following the exact rules Touchpoint web uses in `useCopy.ts` `defaultCopy`. Returns
 /// `nil` for English and for anything web would fall back to English on.
 ///
-/// **Deviation (web wins):** the brief and the Android port send `zh-HK` to Traditional Chinese.
+/// **Deviation (web wins):** a common mapping sends `zh-HK` to Traditional Chinese.
 /// Web — the behaviour bar — does not: `defaultCopy` sends only `zh-TW` and `zh-Hant*` to
 /// Traditional and every other `zh*` (Hong Kong included) to Simplified. This follows web.
 func touchpointTranslationCode(for languageCode: String) -> String? {

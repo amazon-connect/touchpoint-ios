@@ -17,7 +17,7 @@ struct ModalityContentTests {
         ConnectChatTransport.interactiveSummary(Data(json.utf8))
     }
 
-    @Test("A modality's message text becomes the body — the words that used to be thrown away")
+    @Test("A modality's message text becomes the body")
     func modalityMessageIsTheBody() {
         let (template, text) = summary("""
         {"templateType":"TouchpointModality","data":{"content":{"modalityPayload":{

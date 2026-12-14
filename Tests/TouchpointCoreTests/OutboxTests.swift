@@ -85,8 +85,6 @@ struct OutboxTests {
         pump.cancel()
     }
 
-    // MARK: Adversarial round
-
     @Test("Lost ack then resume: reconcile adopts the server's copy and the flush does NOT resend it")
     func lostAckThenResumeNoDuplicate() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tp-lostack-\(UUID().uuidString)")

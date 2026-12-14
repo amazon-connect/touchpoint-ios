@@ -12,7 +12,7 @@
 #   make build-ios    all four products for a generic iOS device, with the real Chime/chat SDKs
 #   make hooks        install the pre-commit (precommit) and pre-push (check) hooks
 #
-# From a shell inside another sandbox (some agent runtimes), SwiftPM's own sandbox cannot nest;
+# From a shell inside another sandbox, SwiftPM's own sandbox cannot nest;
 # set SWIFTPM_FLAGS="--build-system swiftbuild --disable-sandbox". Never make that the default.
 
 SWIFT        ?= swift
@@ -25,7 +25,7 @@ SCHEME       ?= Touchpoint-Package
 
 .PHONY: check check-clt precommit build test build-ios lint scan graph privacy strings symbols scripts hooks clean pins demo demo-project declarations version api
 
-# The app-build gate runs only where an example app exists: the public tree has none yet.
+# The app-build gate is wired in with the sample app; this tree has none yet.
 DEMO_GATE := $(if $(wildcard Scripts/check-demo-builds.sh),demo,)
 
 check: version build test lint scan graph privacy declarations strings symbols scripts pins $(DEMO_GATE)

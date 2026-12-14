@@ -3,7 +3,7 @@ import Testing
 import TouchpointCore
 @testable import TouchpointChat
 
-// MARK: - Conversation parity with Android and web (gap index CV-1…9)
+// MARK: - Conversation parity with web
 
 private let creds = ChatContactCredentials(contactID: "c1", participantID: "p-me", participantToken: "tok", expiresAt: nil)
 
@@ -28,11 +28,11 @@ private func inbound(_ body: String, interactive: InteractiveContent? = nil) -> 
                           deliveryState: .delivered, interactiveJSON: interactive.flatMap { try? JSONEncoder().encode($0) }))
 }
 
-@Suite("Conversation parity (B1)")
+@Suite("Conversation parity")
 struct ConversationParityTests {
-    // MARK: CV-1 server transcript
+    // MARK: Server transcript
 
-    @Test("CV-1: the server's lines are the words a person reads — no files, events, interim lines or raw JSON")
+    @Test("The server's lines are the words a person reads — no files, events, interim lines or raw JSON")
     func transcriptEntries() async throws {
         let d = FakeChatDriver()
         let quick = #"{"templateType":"QuickReply","data":{"content":{"title":"Pick one","elements":[{"title":"A"}]}}}"#
@@ -56,7 +56,7 @@ struct ConversationParityTests {
         #expect(!String(describing: entries[0]).contains("Hello"), "a transcript line's words are redacted from logs")
     }
 
-    @Test("CV-1: web's file format — [time] name: words, one line each")
+    @Test("Web's file format — [time] name: words, one line each")
     func transcriptFormat() {
         let text = ChatSettingsPanel.transcript(entries: [
             TranscriptEntry(absoluteTime: "t1", name: "Alex", role: .agent, text: "Hello"),
@@ -65,9 +65,9 @@ struct ConversationParityTests {
         #expect(text == "[t1] Alex: Hello\n[t2] Jordan: Hi")
     }
 
-    // MARK: CV-2 contact ended, once
+    // MARK: Contact ended, once
 
-    @Test("CV-2: an end is reported once; not the end the view found on subscribing; not an end during restart")
+    @Test("An end is reported once; not the end the view found on subscribing; not an end during restart")
     func contactEndReporter() {
         var fresh = ContactEndReporter(endedAtSubscribe: nil)
         let first = fresh.shouldReport(contactID: "c1"), repeated = fresh.shouldReport(contactID: "c1"), next = fresh.shouldReport(contactID: "c2")
@@ -90,9 +90,9 @@ struct ConversationParityTests {
         #expect(nextContact)
     }
 
-    // MARK: CV-3 announcements
+    // MARK: Announcements
 
-    @Test("CV-3: an arrival is announced by its words, then how many options it offers")
+    @Test("An arrival is announced by its words, then how many options it offers")
     func announcements() {
         #expect(ChatTranscriptModel.arrivalAnnouncement(inbound("Hello **there**")) == "Hello there")
         let two = InteractiveContent(templateType: "QuickReply", rawJSON: Data(#"{"data":{"content":{"title":"Pick","elements":[{"title":"A"},{"title":"B"}]}}}"#.utf8))
@@ -105,9 +105,9 @@ struct ConversationParityTests {
         #expect(ChatTranscriptModel.arrivalAnnouncement(inbound("1. First\n2. Second")) == "First. Second")
     }
 
-    // MARK: CV-4 cap
+    // MARK: Cap
 
-    @Test("CV-4: at most 100 choices")
+    @Test("At most 100 choices")
     func choiceCap() {
         let elements = (1...150).map { #"{"title":"c\#($0)"}"# }.joined(separator: ",")
         let content = InteractiveContent(templateType: "QuickReply", rawJSON: Data(#"{"data":{"content":{"title":"t","elements":[\#(elements)]}}}"#.utf8))
@@ -118,7 +118,7 @@ struct ConversationParityTests {
         #expect(modality.choices.count == 100)
     }
 
-    @Test("CV-7: a lenient choice with no text is Option N")
+    @Test("A lenient choice with no text is Option N")
     func untitledLenient() {
         let modality = InteractiveContent(templateType: "TouchpointModality",
                                           rawJSON: Data(#"{"data":{"content":{"modalityPayload":{"type":"message","choices":[{"choiceId":"a"},{"choiceText":"B"}]}}}}"#.utf8))
@@ -126,7 +126,7 @@ struct ConversationParityTests {
     }
 }
 
-@Suite("Conversation parity (B1): session", .serialized)
+@Suite("Conversation parity: session", .serialized)
 @MainActor
 struct ConversationParitySessionTests {
     private struct Backend: TouchpointBackend {
@@ -148,7 +148,7 @@ struct ConversationParitySessionTests {
         return (session, driver)
     }
 
-    @Test("CV-1: the session asks for at most 100 lines")
+    @Test("The session asks for at most 100 lines")
     func serverTranscriptLimit() async throws {
         let (session, driver) = try await connected()
         _ = try await session.serverTranscript(limit: 500)
@@ -156,9 +156,9 @@ struct ConversationParitySessionTests {
         await session.end()
     }
 
-    // Sent as the connection comes up, so it races the connect's own flush — the case that once
-    // failed it unsent (two outbox reads, the row appended between them, looked unreadable).
-    @Test("CV-6: a choice too large for an interactive response goes as its text instead of failing")
+    // Sent as the connection comes up, so it races the connect's own flush — the race where the
+    // row is appended between two outbox reads.
+    @Test("A choice too large for an interactive response goes as its text instead of failing")
     func oversizedChoiceFallsBack() async throws {
         let (session, driver) = try await connected()
         _ = try await session.sendChoice(InteractiveChoice(id: String(repeating: "x", count: 20_000), text: "Yes please"))
@@ -167,7 +167,7 @@ struct ConversationParitySessionTests {
         await session.end()
     }
 
-    @Test("CV-9: a re-established connection reconciles and holds dispatch, as a reconnect does")
+    @Test("A re-established connection reconciles and holds dispatch, as a reconnect does")
     func reestablishedReconciles() async throws {
         let (session, driver) = try await connected()
         let before = await driver.transcriptRequests.count
@@ -177,7 +177,7 @@ struct ConversationParitySessionTests {
         await session.end()
     }
 
-    @Test("Android parity: a drop that reconnects takes its \"Connection lost\" row away again")
+    @Test("A drop that reconnects takes its \"Connection lost\" row away again")
     func reconnectClearsConnectionProblem() async throws {
         let (session, driver) = try await connected()
         let model = ChatTranscriptModel()

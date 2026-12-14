@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TouchpointCore
 
-// MARK: - DM-1: VoiceContactRequest idempotency key
+// MARK: - VoiceContactRequest idempotency key
 //
 // A client that times out at its gateway and retries /voice/start must not start a second WebRTC
 // contact. The request carries a clientToken the host backend forwards as StartWebRTCContact's

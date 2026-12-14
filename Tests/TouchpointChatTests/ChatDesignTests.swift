@@ -7,7 +7,7 @@ import Testing
 import TouchpointCore
 @testable import TouchpointChat
 
-/// The transcript takes the mobile template's shape (design-01…03). Pure
+/// The transcript's layout rules. Pure
 /// derivations are tested directly; what needs pixels is in `TranscriptSnapshotTests`.
 @Suite("Chat design")
 @MainActor
@@ -18,7 +18,7 @@ struct ChatDesignTests {
                               direction: direction, participantRole: role, sequence: seq, deliveryState: state))
     }
 
-    // MARK: Header (C1, C2)
+    // MARK: Header
 
     @Test("Header controls exist exactly when the host supplies a handler: close always, restart and settings on request")
     func headerControls() {
@@ -63,18 +63,18 @@ struct ChatDesignTests {
         #expect(ChatHeaderBar.drawsBar(hasTitle: false, hasRestart: false, hasSettings: false, hasClose: true))
     }
 
-    @Test("The title is optional: the template has none, the bank dock has one")
+    @Test("The title is optional: the default has none, a host can add one")
     func optionalTitle() {
         #expect(ChatHeader().title == nil)
         #expect(ChatHeader(title: "Acme Bank Support").title == "Acme Bank Support")
     }
 
-    // MARK: Rows (C4–C6)
+    // MARK: Rows
 
     @Test("No participant name is drawn: web's `showParticipantInfo` defaults false")
     func noSenderNames() {
-        // The name used to be drawn once per run for a human agent. Web draws none and announces a
-        // handover with a transcript notice instead (chunk 3 P5). VoiceOver still names the sender
+        // Web draws no name and announces a
+        // handover with a transcript notice instead. VoiceOver still names the sender
         // through `bubbleLabel`, so a screen reader loses nothing — asserted in `bubbleLabel` below.
         #expect(ChatTranscriptModel.senderName(msg("agent", .inbound, role: .agent, seq: 1)) == TouchpointStrings.agentSenderLabel)
         #expect(ChatTranscriptModel.senderName(msg("sup", .inbound, role: .supervisor, seq: 2)) == TouchpointStrings.supervisorSenderLabel)
@@ -150,7 +150,7 @@ struct ChatDesignTests {
         #expect(same(DeliveryStatusRow.glyphColor(for: .sent, theme: t), t.primary(.t40)))
     }
 
-    // MARK: Actions (C7, C8)
+    // MARK: Actions
 
     @Test("Copy routes the body to the pasteboard writer and announces it")
     func copyAction() {
@@ -187,7 +187,7 @@ struct ChatDesignTests {
         #expect(model.feedback.isEmpty)
     }
 
-    // MARK: Composer (C9)
+    // MARK: Composer
 
     @Test("The composer's trailing slot is the microphone while the draft is empty and a mic is offered; otherwise send")
     func composerTrailingControl() {
@@ -209,7 +209,7 @@ struct ChatDesignTests {
         #expect(m.composerShellPadding == 8)
     }
 
-    // MARK: Status (C10)
+    // MARK: Status
 
     @Test("The connection status shimmers only while something is in flight; ended is plain")
     func statusShimmers() {
@@ -219,7 +219,7 @@ struct ChatDesignTests {
         #expect(!ChatTranscriptView.statusShimmers(.connected))
     }
 
-    // MARK: Strings (C12)
+    // MARK: Strings
 
     @Test("Every new user-facing string resolves through the catalog")
     func stringsResolve() {

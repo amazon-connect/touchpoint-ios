@@ -18,7 +18,7 @@ protocol ChimeMeetingSessionDriving: Sendable {
     /// Mutes or unmutes the local attendee. Returns whether the SDK accepted it.
     func setMuted(_ muted: Bool) -> Bool
     /// Mutes or unmutes **remote playback** — the audio the customer hears, not their microphone.
-    /// Chime's `realtimePlaybackMute` / `realtimePlaybackUnmute`; the Speakers control (VO-4). Its
+    /// Chime's `realtimePlaybackMute` / `realtimePlaybackUnmute`; the Speakers control. Its
     /// boolean result is not surfaced: unlike the microphone, a refused playback mute is not a
     /// privacy concern, and both UIs already reflect the requested state.
     func setPlaybackMuted(_ muted: Bool)

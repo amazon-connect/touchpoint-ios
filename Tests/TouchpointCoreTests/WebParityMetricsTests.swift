@@ -63,7 +63,7 @@ struct WebParityMetricsTests {
     @Test("Typography is web's point sizes, all regular")
     func typography() {
         // Web: text-base 16/24 bodies and composer, text-sm 14/20, text-xs 12/16 status and
-        // badges, text-lg 18/28 greeting, text-xl 20/28 titles (the catalogue's typography section).
+        // badges, text-lg 18/28 greeting, text-xl 20/28 titles.
         #expect(m.bodyFont == .system(size: 16))
         #expect(m.smallFont == .system(size: 14))
         #expect(m.captionFont == .system(size: 12))
@@ -97,14 +97,14 @@ struct WebParityMetricsTests {
         #expect(m.textButtonVerticalPadding == 16)    // py-4
     }
 
-    @Test("Text-driven space scales linearly; control geometry stops at 1.6× — the settled deviation")
+    @Test("Text-driven space scales linearly; control geometry stops at 1.6× — an iOS-only choice")
     func scalingPolicy() {
         let big = TranscriptMetrics(scale: TranscriptMetrics.scale(for: .accessibility3), theme: .default)
         // Text and the space around it grow with the text they separate.
         #expect(big.responseSpacing > m.responseSpacing)
         #expect(big.bodyFont != m.bodyFont)
         // Controls stop at 1.6×, so a four-item rail still fits a phone. Web has no Dynamic Type,
-        // so this is an iOS-only choice; it is the owner's decision, not an open question.
+        // so this is an iOS-only choice.
         #expect(big.iconButtonDiameter == 40 * 1.6)
         #expect(big.launchGlyphSize == 32 * 1.6)
         // The raw factor at this size is well above the cap — i.e. the cap is actually binding.

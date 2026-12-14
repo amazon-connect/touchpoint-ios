@@ -5,9 +5,8 @@
 #        precondition/assert the optimiser may or may not keep is worse than an explicit throw, and
 #        `exit` kills the host app. A library returns errors; it never ends the process;
 #   scaled-metrics  UI code must not carry absolute typographic or spacing values — `.font(.system(size:))`,
-#        `.padding(12)`, `.frame(height: 44)` and friends. The audit of the prior art found thirty
-#        literal font sizes and zero uses of ScaledMetric, which is the defect this rule exists to
-#        prevent: a transcript that stops growing when the user's text size does. Dimensions come
+#        `.padding(12)`, `.frame(height: 44)` and friends. A literal size is the defect this rule
+#        exists to prevent: a transcript that stops growing when the user's text size does. Dimensions come
 #        from TranscriptMetrics, which is Dynamic-Type driven; Theme.swift declares those multipliers
 #        and is the one place allowed to.
 #
