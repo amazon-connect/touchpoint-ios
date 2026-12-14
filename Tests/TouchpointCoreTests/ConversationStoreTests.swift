@@ -110,7 +110,7 @@ struct ConversationStoreTests {
         #expect(try await fresh.messages(contactID: "c1").isEmpty)
     }
 
-    @Test("A present-but-wrong key is detected by fingerprint and resets the store (M3)")
+    @Test("A present-but-wrong key is detected by fingerprint and resets the store")
     func wrongKeyResets() async throws {
         let dir = try tempDir(); let keychain = InMemoryKeychainStore()
         do {
@@ -125,7 +125,7 @@ struct ConversationStoreTests {
         #expect(try await reopened.messages(contactID: "c1").isEmpty)
     }
 
-    @Test("A corrupt participants blob fails SAFE: humanAgentPresent stays true (C7)")
+    @Test("A corrupt participants blob fails SAFE: humanAgentPresent stays true")
     func corruptParticipantsFailsSafe() async throws {
         let dir = try tempDir()
         let store = try await makeStore(dir)
@@ -138,7 +138,7 @@ struct ConversationStoreTests {
         #expect(rec?.participants.humanAgentPresent == true)   // reconstructed from the flag
     }
 
-    @Test("Writes after deleteAll survive a reopen (C2: key must be regenerated)")
+    @Test("Writes after deleteAll survive a reopen (the key must be regenerated)")
     func writeAfterDeleteAll() async throws {
         let dir = try tempDir(); let keychain = InMemoryKeychainStore()
         let store = try await makeStore(dir, keychain: keychain)
@@ -151,7 +151,7 @@ struct ConversationStoreTests {
         #expect(try await reopened.messages(contactID: "c2").first?.body == "after wipe")
     }
 
-    @Test("A duplicate receipt (same state) is an idempotent no-op, not an error (m3)")
+    @Test("A duplicate receipt (same state) is an idempotent no-op, not an error")
     func idempotentReceipt() async throws {
         let dir = try tempDir()
         let store = try await makeStore(dir)
@@ -450,9 +450,9 @@ struct ConversationStoreTests {
         #expect(await reopened.lastOpenOutcome == .opened)
     }
 
-    // MARK: I1 — interactive and citations sealed at rest, bound per field to the client id
+    // MARK: Interactive and citations sealed at rest, bound per field to the client id
 
-    @Test("interactive and citations round-trip through the store unchanged (I1)")
+    @Test("interactive and citations round-trip through the store unchanged")
     func interactiveAndCitationsRoundTrip() async throws {
         let dir = try tempDir(); let keychain = InMemoryKeychainStore()
         let interactive = Data("INTERACTIVE-MARKER-\(UUID().uuidString)".utf8)
@@ -473,7 +473,7 @@ struct ConversationStoreTests {
         #expect(plain.interactiveJSON == nil && plain.citationsJSON == nil)
     }
 
-    @Test("Neither the interactive nor the citations JSON appears in the store files after a checkpoint (I1)")
+    @Test("Neither the interactive nor the citations JSON appears in the store files after a checkpoint")
     func interactiveAndCitationsCiphertextOnDisk() async throws {
         let dir = try tempDir()
         let store = try await makeStore(dir)
@@ -495,7 +495,7 @@ struct ConversationStoreTests {
         #expect(msg.citationsJSON == Data(citationsMarker.utf8))
     }
 
-    @Test("A legacy row with plaintext interactive and citations JSON still reads (I1)")
+    @Test("A legacy row with plaintext interactive and citations JSON still reads")
     func legacyPlaintextFieldsStillRead() async throws {
         let store = try await makeStore(try tempDir())
         try await store.upsertConversation(contactID: "c1", modality: .chat)
@@ -509,7 +509,7 @@ struct ConversationStoreTests {
         #expect(msg.citationsJSON == citations)
     }
 
-    @Test("A sealed interactive blob moved onto another row fails to open and reads as absent (I1 AAD binding)")
+    @Test("A sealed interactive blob moved onto another row fails to open and reads as absent (AAD binding)")
     func interactiveAADBindsToClientID() async throws {
         let store = try await makeStore(try tempDir())
         try await store.upsertConversation(contactID: "c1", modality: .chat)

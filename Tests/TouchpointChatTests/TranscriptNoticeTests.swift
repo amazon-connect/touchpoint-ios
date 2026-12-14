@@ -37,7 +37,7 @@ struct TranscriptNoticeTests {
                                  "e:\(TouchpointStrings.connectionLostNotice)", "n:\(TouchpointStrings.endedStatus)"])
     }
 
-    @Test("Android parity: the connection problem clears on reconnect, on a send getting through, and on dismiss")
+    @Test("The connection problem clears on reconnect, on a send getting through, and on dismiss")
     func connectionProblemClears() {
         let model = ChatTranscriptModel()
         model.setInitial([msg("Hi", seq: 1)])
@@ -64,7 +64,7 @@ struct TranscriptNoticeTests {
         #expect(!isShown())
         model.ingest(.notice(TranscriptNotice(kind: .connectionLost, after: nil)))
         model.ingest(.stateChanged(.ended(.connectionLost)))
-        #expect(isShown(), "a drop that never recovered stays, as Android's does")
+        #expect(isShown(), "a drop that never recovered stays")
     }
 
     @Test("A notice after an undrawn message moves to the nearest drawn one before it; an unloaded anchor leads")

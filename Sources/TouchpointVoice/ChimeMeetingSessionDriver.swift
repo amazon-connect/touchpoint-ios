@@ -100,7 +100,7 @@ final class ChimeMeetingSessionDriver: NSObject, ChimeMeetingSessionDriving, @un
     func startScreenShare() {
         let source = InAppScreenCaptureSource(logger: logger)
         // Interpose the redactor as the in-app source's sink; Chime is handed the redactor instead
-        // of the raw capture, so every frame passes through the mask (I3).
+        // of the raw capture, so every frame passes through the mask.
         let redactor = RedactingVideoSource(contentHint: source.videoContentHint, store: .shared)
         source.addVideoSink(sink: redactor)
         let previous: (InAppScreenCaptureSource?, RedactingVideoSource?) = lock.withLock {
@@ -240,7 +240,7 @@ extension ChimeMeetingSessionDriver: CaptureSourceObserver {
             return
         }
         let content = ContentShareSource()
-        // Chime encodes from the redactor, never the raw capture (I3).
+        // Chime encodes from the redactor, never the raw capture.
         content.videoSource = redactor ?? source
         session.audioVideo.startContentShare(source: content)
     }

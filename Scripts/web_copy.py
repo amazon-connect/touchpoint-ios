@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Touchpoint web's translations into the iOS String Catalog (gap LN-1).
+"""Touchpoint web's translations into the iOS String Catalog.
 
-Ports Android's Scripts/web-copy.py (named web_copy.py here, with an underscore, as Python module
-names are). Web ships its
-UI copy in eleven translations
+Web ships its UI copy in eleven translations
 (de, es, fr, fr-CA, id, it, ja, ko, pt, zh-CN, zh-TW) in src/utils/useCopy.ts; this
 writes those translations, string for string, into Localizable.xcstrings for every
 SDK key that has a true web counterpart. A key with no counterpart keeps its `en`
@@ -25,7 +23,7 @@ Modes:
 Re-running after new keys land: `python3 Scripts/web_copy.py apply`. New keys without
 a MAP entry below are left `en`-only (untouched); to translate one, add a MAP line.
 
-    python3 -I Scripts/web_copy.py refresh ../../reference/touchpoint/src/utils/useCopy.ts
+    python3 -I Scripts/web_copy.py refresh <web SDK checkout>/src/utils/useCopy.ts
     python3 -I Scripts/web_copy.py apply
     python3 -I Scripts/web_copy.py check
 """
@@ -59,7 +57,7 @@ LOCALES = {
 # value is the same string web uses are listed: web's translation is then correct for them, and
 # `apply`/`check` assert that equality (EN_GUARD) so a drift in either side is caught. Keys whose
 # iOS wording deliberately differs from web (sender.agent "Support", status.failed "Not delivered",
-# composer.send "Send") are intentionally absent and stay en-only — see the deviations in the brief.
+# composer.send "Send") are intentionally absent and stay en-only.
 MAP = {
     "touchpoint.guide.close": "guide.close",
     "touchpoint.guide.error": "guide.error",
@@ -104,7 +102,6 @@ COUNT_TEMPLATE_KEYS = {"touchpoint.announcement.choice", "touchpoint.announcemen
 
 
 # --- useCopy.ts object-literal parser (data only; nothing is executed) -------------------------
-# Ported verbatim in spirit from Android's Scripts/web-copy.py.
 
 def _skip_ws(s, i):
     while i < len(s):

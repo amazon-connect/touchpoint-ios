@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 @testable import TouchpointChat
 
-@Suite("Conversation layout (c53)")
+@Suite("Conversation layout")
 struct ConversationLayoutTests {
     private func arrange(height: CGFloat, content: CGFloat, accessory: CGFloat?, composer: CGFloat?, welcome: Bool = true)
         -> ConversationLayout.Arrangement {
@@ -18,7 +18,7 @@ struct ConversationLayoutTests {
         // 200 + 8 + 60 + 100 = 368, centred in 800.
         #expect(a.content == 216...416)
         #expect(a.composer == 424...484)
-        // Edge to edge on purpose: the composer's own outer padding is web's 8pt gap (c44).
+        // Edge to edge on purpose: the composer's own outer padding is web's 8pt gap.
         #expect(a.accessory == 484...584)
     }
 

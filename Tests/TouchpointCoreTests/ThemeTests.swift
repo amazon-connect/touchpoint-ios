@@ -11,7 +11,7 @@ struct ThemeTests {
         return color.resolve(in: env)
     }
 
-    // MARK: Tiers (T1, T2)
+    // MARK: Tiers
 
     @Test("Both of the web SDK's tier ladders, strictly decreasing — dark is bumped at every tier above 5")
     func tierLadder() {
@@ -75,7 +75,7 @@ struct ThemeTests {
         #expect(explicit != TouchpointTheme.default)
     }
 
-    // MARK: Defaults (T3, T5, T7)
+    // MARK: Defaults
 
     @Test("Defaults are dynamic: ink is near-black in light and near-white in dark, the inverse for secondary")
     func defaultsFollowScheme() {
@@ -131,7 +131,7 @@ struct ThemeTests {
         #expect(Double(resolve(c, .dark).blue) > 0.95)
     }
 
-    // MARK: Contrast floor (T4)
+    // MARK: Contrast floor
 
     @Test("Tier 60 ink over the default surface clears WCAG AA in both schemes; tier 80 clears AAA")
     func aaFloor() {
@@ -181,7 +181,7 @@ struct ThemeTests {
     func noHexStrings() {
         // A hex string cannot carry a light and dark pair. Colour tokens are `Color`; the only
         // non-Color stored properties are the two radii, the surface style, the depth-layer flag
-        // and the optional font-family name (OP-6).
+        // and the optional font-family name.
         let mirror = Mirror(reflecting: TouchpointTheme.default)
         var colors = 0
         for child in mirror.children {
@@ -197,7 +197,7 @@ struct ThemeTests {
         #expect(colors >= 11)
     }
 
-    // MARK: Radii and metrics (T6)
+    // MARK: Radii and metrics
 
     @Test("Two radii, web values, scaled with text like every other dimension")
     func radii() {

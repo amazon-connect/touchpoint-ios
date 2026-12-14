@@ -10,7 +10,7 @@ import TouchpointCore
 // device. The model drives the real `TouchpointVoiceCall` facade over the same fakes the call and
 // rail suites use, so "the view starts / restarts / ends the call" is exercised end to end.
 
-@Suite("Full-screen voice view model (VO-1…VO-5)", .serialized)
+@Suite("Full-screen voice view model", .serialized)
 @MainActor
 struct VoiceViewModelTests {
 
@@ -29,7 +29,7 @@ struct VoiceViewModelTests {
         return (rig, model)
     }
 
-    // MARK: VO-1 / VO-2 — the pure screen decision
+    // MARK: The pure screen decision
 
     @Test("The screen follows the call: connecting, live, ended once connected, failed when it never did")
     func screenDecision() {
@@ -48,7 +48,7 @@ struct VoiceViewModelTests {
         #expect(VoiceScreen.screen(callState: .connecting, everConnected: false, failed: true) == .failed)
     }
 
-    // MARK: VO-3 — view-owned lifecycle
+    // MARK: View-owned lifecycle
 
     @Test("Shown for an idle call, the view starts it (web starts on mount)")
     func appearStartsTheCall() async throws {
@@ -100,7 +100,7 @@ struct VoiceViewModelTests {
         #expect(model2.screen == .failed)
     }
 
-    @Test("End hangs up the call (VO-3)")
+    @Test("End hangs up the call")
     func endHangsUp() async throws {
         let (rig, model) = try await connectedModel()
         let id = try #require(rig.call.callID)
@@ -108,7 +108,7 @@ struct VoiceViewModelTests {
         #expect(await eventuallyOnMain { rig.sys.requested.contains(.end(id)) })
     }
 
-    @Test("Leaving the view hangs up the call (VO-3: web's unmount)")
+    @Test("Leaving the view hangs up the call (web's unmount)")
     func disappearHangsUp() async throws {
         let (rig, model) = try await connectedModel()
         let id = try #require(rig.call.callID)
@@ -116,7 +116,7 @@ struct VoiceViewModelTests {
         #expect(await eventuallyOnMain { rig.sys.requested.contains(.end(id)) })
     }
 
-    @Test("Restart hangs the call up and then calls again (VO-3)")
+    @Test("Restart hangs the call up and then calls again")
     func restartHangsUpThenRecalls() async throws {
         let (rig, model) = try await connectedModel()
         let first = try #require(rig.call.callID)
@@ -135,7 +135,7 @@ struct VoiceViewModelTests {
         #expect(await eventuallyOnMain { model.screen == .failed })
     }
 
-    // MARK: VO-5 — first-join timeout
+    // MARK: First-join timeout
 
     @Test("A call that never connects fails after the first-join timeout, via an injected clock")
     func firstJoinTimeoutFails() async throws {
@@ -144,7 +144,7 @@ struct VoiceViewModelTests {
         let model = TouchpointVoiceModel(call: rig.call, firstJoinTimeout: .seconds(30), sleeper: clock)
         model.appear()
         #expect(await clock.waitForPending(), "the timeout was armed")
-        #expect(clock.requested.contains(.seconds(30)), "Android's 30 s value")
+        #expect(clock.requested.contains(.seconds(30)), "the 30 s value")
         #expect(model.screen == .connecting)
         clock.fire()
         #expect(await eventuallyOnMain { model.screen == .failed }, "the deadline passed before the call connected")
@@ -300,7 +300,7 @@ struct VoiceViewModelTests {
         #expect(V.headerControls(screen: .live, hasMinimise: false, hasClose: true) == [.speakers, .close], "no host handler, no control")
     }
 
-    // MARK: VO-4 — Speakers
+    // MARK: Speakers
 
     @Test("Toggling Speakers mutes and unmutes remote playback through the media session, not the microphone")
     func speakersMuteRemotePlayback() async throws {
@@ -329,9 +329,9 @@ struct VoiceViewModelTests {
     }
 }
 
-// MARK: - Transport-level playback mute (VO-4)
+// MARK: - Transport-level playback mute
 
-@Suite("VoiceTransport remote playback mute (VO-4)")
+@Suite("VoiceTransport remote playback mute")
 struct VoiceTransportPlaybackMuteTests {
     @Test("Playback mute on a live call forwards to the driver; before the join it is remembered and re-asserted")
     func playbackMuteLifecycle() async throws {

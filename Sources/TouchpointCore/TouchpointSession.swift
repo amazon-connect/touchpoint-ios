@@ -129,7 +129,7 @@ public final class TouchpointSession {
 
     /// `TouchpointLiveSync` registers here on creation. Nothing registered → the
     /// gating calls are no-ops. The session **retains** the control: a host that drops its own
-    /// reference must not silently lose the dispatch safety gate (review M4).
+    /// reference must not silently lose the dispatch safety gate.
     public func register(liveSync: any LiveSyncControl) { self.liveSync = liveSync }
 
     /// Start a chat contact through your backend's ``TouchpointBackend/startChatContact(_:)``.
@@ -254,7 +254,7 @@ public final class TouchpointSession {
         // customer's end is honoured and no media or socket comes up. The contact the backend
         // already created is *not* ended — the SDK has no backend call for that — and is left to
         // Connect's own disconnect timeout. Closing it outright needs an `endContact` on
-        // `TouchpointBackend`; tracked in the phase-7 open items.
+        // `TouchpointBackend`.
         startGeneration &+= 1
         let generation = startGeneration
         isStarting = true
@@ -511,8 +511,8 @@ public final class TouchpointSession {
     @discardableResult
     public func sendChoice(_ choice: InteractiveChoice) async throws -> UUID {
         guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
-        // Past Connect's limit for an interactive response, the choice goes as its words, as
-        // Android sends it (CV-6): the conversation continues rather than the send failing. Web
+        // Past Connect's limit for an interactive response, the choice goes as its words, so
+        // the conversation continues rather than the send failing. Web
         // drops it silently.
         let response = try? InteractiveContent.choiceResponse(choice)
         let message = StoredMessage(clientMessageID: UUID(), body: choice.text, direction: .outbound, participantRole: .customer,
@@ -878,7 +878,7 @@ public final class TouchpointSession {
     }
 
     /// Surface a security-relevant rejection the SDK's own UI detected — the guide renderer refusing
-    /// to navigate the web view to a foreign origin (I6, BSC40). Routed to the host as
+    /// to navigate the web view to a foreign origin. Routed to the host as
     /// ``ContactEvent/failed(_:)``, the same surface the transport's own rejections use. `package`
     /// so only the SDK's chat UI reaches it, not host code; the payload is non-sensitive.
     package func reportSecurityRejection(_ error: TouchpointError) {
@@ -1079,7 +1079,7 @@ public final class TouchpointSession {
 
         case .securityRejection(let error):
             // A rejection the transport made (a sign-in redirect that did not match). Non-terminal:
-            // surface it to the host's error stream for a security log and carry on (I6, BSC40).
+            // surface it to the host's error stream for a security log and carry on.
             guard isActive else { return }
             emit(.failed(error))
 

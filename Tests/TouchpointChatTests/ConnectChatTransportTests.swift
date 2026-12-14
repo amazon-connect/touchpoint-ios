@@ -63,7 +63,7 @@ actor FakeChatDriver: ChatSessionDriving {
     }
     func setFailNextAttachment(_ e: Error) { failNextAttachment = e }
 
-    // Connect Views (A7)
+    // Connect Views
     var describeRequests: [String] = []
     var nextViewDefinition = ConnectViewDefinition(id: "v-1", name: "Form", version: 1,
                                                    template: Data(#"{"Head":{"Title":"T"}}"#.utf8), inputSchema: nil, actions: ["Submit"])
@@ -76,7 +76,7 @@ actor FakeChatDriver: ChatSessionDriving {
     func setNextViewDefinition(_ d: ConnectViewDefinition) { nextViewDefinition = d }
     func setFailNextDescribe(_ e: Error) { failNextDescribe = e }
 
-    // Authentication (A6)
+    // Authentication
     var authEventsEnabled = false
     var authURLRequests: [(sessionID: String, redirectURI: URL)] = []
     var cancelRequests: [String] = []

@@ -3,9 +3,9 @@ import Testing
 import TouchpointCore
 @testable import TouchpointVoice
 
-/// The floating voice rail (design-01…03) and the speaking signal that drives its
+/// The floating voice rail and the speaking signal that drives its
 /// ripple.
-// Serialized: the rail renders the SDK surface, and with `.glass` restored as the default that
+// Serialized: the rail renders the SDK surface, and with `.glass` as the default that
 // draws a system material and the shared noise tile. Rendering those from several tests at once
 // segfaults under Swift Testing's parallel execution — the other voice suites are serialized for
 // the same reason.
@@ -26,7 +26,7 @@ struct VoiceRailTests {
         #expect(VoiceMiniRail.variant(for: .chat) == .ghost)
     }
 
-    // MARK: Behaviour through the facade (S5)
+    // MARK: Behaviour through the facade
 
     /// A connected call: CallKit performed the start, the audio session activated, and Chime's
     /// session has started.
@@ -129,7 +129,7 @@ struct VoiceRailTests {
         #expect(!VoiceMiniRail.ripples(.menu, localSpeaking: true, remoteSpeaking: true))
     }
 
-    // MARK: Speaking signal (S5)
+    // MARK: Speaking signal
 
     @Test("Chime's volume levels reduce to the one question the UI asks: is this attendee audible?")
     func audibility() {
@@ -181,7 +181,7 @@ struct VoiceRailTests {
         #expect(observed.count == countAfterEnd, "a post-end volume update was reported")
     }
 
-    // MARK: Speaking off-delay (c77, web `createSpeakingFlag`)
+    // MARK: Speaking off-delay (web `createSpeakingFlag`)
 
     /// A connected transport whose switch-off timers are held by `sleeper` until it fires.
     private func delayedRig() async throws -> (VoiceTransport, FakeMeetingSession, HeldVoiceClock, Recorder) {

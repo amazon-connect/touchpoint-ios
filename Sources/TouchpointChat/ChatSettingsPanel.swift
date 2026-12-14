@@ -32,7 +32,7 @@ struct ChatSettingsPanel: View {
     let metrics: TranscriptMetrics
     let actions: TouchpointChatActions
     let onDone: () -> Void
-    /// The server's transcript (CV-1). `nil`, or nothing back: the local copy is shared instead.
+    /// The server's transcript. `nil`, or nothing back: the local copy is shared instead.
     var serverTranscript: (() async -> [TranscriptEntry]?)?
     /// "End conversation" was tapped: the view shows web's confirmation over the panel and ends
     /// the conversation if the customer confirms.

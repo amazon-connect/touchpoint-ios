@@ -3,14 +3,14 @@ import TouchpointCore
 
 /// Touchpoint web's customization options (`TouchpointConfiguration`, `interface.ts`) in iOS terms,
 /// with **web's defaults** — a host that sets nothing gets exactly today's rendering, and a host
-/// that sets the same options as the web or Android SDK gets the same chat.
+/// that sets the same options as the web SDK gets the same chat.
 ///
 /// What is here is the *content* styling web groups under `TouchpointConfiguration`: message
 /// bubbles, participant info, the brand icon and the welcome screen. What is **not** here, because
 /// the host owns it on iOS: the window and its placement (`windowSize`, `containerStyle`), the
 /// launcher (`launchIcon`), colours and radii (``TouchpointTheme``), the font face
-/// (``TouchpointTheme/fontFamily`` — OP-6, a theme token as on web and Android), and the words
-/// (``TouchpointStrings`` / the String Catalog — a separate host-override gap, OP-7).
+/// (``TouchpointTheme/fontFamily`` — a theme token as on web), and the words
+/// (``TouchpointStrings`` / the String Catalog, overridden through ``TouchpointCopy``).
 ///
 /// Threaded through the SwiftUI environment like the theme (`.touchpointChatOptions(_:)`), and also
 /// as an `options:` parameter on the public entry points. Not `Sendable`: it may carry SwiftUI
@@ -18,8 +18,7 @@ import TouchpointCore
 ///
 /// - `userMessageBubble` the customer's messages in a bubble (web: on — today's rendering).
 /// - `agentMessageBubble` the assistant's and agents' messages in a bubble (web: off — today's
-///   rendering draws them as plain text). When on, the bubble fills `secondary` at tier 40, as
-///   Android's does.
+///   rendering draws them as plain text). When on, the bubble fills `secondary` at tier 40.
 /// - `userMessageBubbleStyle` / `agentMessageBubbleStyle` per-side overrides, applied only where
 ///   that side's bubble is on (web's `userMessageBubbleStyle` / `agentMessageBubbleStyle`).
 /// - `showParticipantInfo` each run of messages under its sender's avatar and name, every message
@@ -28,7 +27,7 @@ import TouchpointCore
 /// - `assistantName` the assistant's name in participant info; `nil` is web's "AI".
 /// - `assistantIcon` the assistant's avatar image in participant info; `nil` is the SDK's glyph.
 /// - `avatarShape` round, or square, as web's `avatarShape`.
-/// - `brandIcon` the brand mark in the header (OP-4), and above the welcome greeting with
+/// - `brandIcon` the brand mark in the header, and above the welcome greeting with
 ///   `welcomeScreenLogo`. Fitted into a 40pt square in the full and half windows, as web's docked
 ///   and full panels draw it; 40pt tall at its own width in the mini window (web's floating panel,
 ///   `isBrandIconSquare={!isFloating}`), so a wide logo shows whole there. With a brand, the
@@ -236,7 +235,7 @@ public struct TouchpointHeaderStyle: Sendable, Equatable {
     }
 }
 
-// MARK: - Pure decisions (OP-1…OP-5)
+// MARK: - Pure decisions
 
 /// View-free decisions for the customization options, so each is testable without rendering. The
 /// SwiftUI layer applies colours and images; everything a unit test can pin lives here.
@@ -262,7 +261,7 @@ enum ChatOptions {
         }
     }
 
-    /// Whether a message's bubble is drawn, per side (OP-1). The customer's side is
+    /// Whether a message's bubble is drawn, per side. The customer's side is
     /// `userMessageBubble`; every inbound message (assistant or human agent) is `agentMessageBubble`.
     static func isBubbled(outbound: Bool, options: TouchpointChatOptions) -> Bool {
         outbound ? options.userMessageBubble : options.agentMessageBubble
@@ -311,7 +310,7 @@ enum ChatOptions {
         return shown
     }
 
-    /// Whether the immersive welcome screen is used (OP-5): the model offered one (opening turn,
+    /// Whether the immersive welcome screen is used: the model offered one (opening turn,
     /// still the whole conversation) **and** the host left the switch on. Off → the ordinary
     /// top-anchored transcript, which is exactly what the model's non-welcome branch already draws.
     static func usesWelcome(modelWelcome: [Message]?, enabled: Bool) -> Bool {
@@ -338,7 +337,7 @@ enum ChatOptions {
 
 extension TranscriptMetrics {
     /// Scale a host-supplied override point value by the Dynamic Type scale, or fall back to the
-    /// SDK's already-scaled default (OP-2). Keeps an overridden bubble growing with text.
+    /// SDK's already-scaled default. Keeps an overridden bubble growing with text.
     func scaled(_ override: CGFloat?, default fallback: CGFloat) -> CGFloat {
         override.map { $0 * scale } ?? fallback
     }
@@ -361,7 +360,7 @@ extension TranscriptLayout {
 
     /// The message ids that begin a sender run — where participant info draws the avatar and name.
     /// A run breaks on a change of sender and on any non-message item between two messages (a
-    /// notice or the sign-in card), as a response breaks it on web and Android: the next sender is
+    /// notice or the sign-in card), as a response breaks it on web: the next sender is
     /// named again even when it is the same party.
     static func runStarts(in items: [Item]) -> Set<UUID> {
         var starts: Set<UUID> = []

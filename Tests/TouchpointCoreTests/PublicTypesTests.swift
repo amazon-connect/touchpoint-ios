@@ -9,7 +9,7 @@ struct PublicTypesTests {
         #expect(Modality.allCases == [.chat, .voice])
     }
 
-    @Test("EndReason is Equatable and covers the design's terminal reasons")
+    @Test("EndReason is Equatable and covers every terminal reason")
     func endReason() {
         let all: [EndReason] = [.customerEnded, .agentEnded, .connectionLost, .credentialVendingFailed, .systemEnded]
         #expect(Set(all).count == all.count)

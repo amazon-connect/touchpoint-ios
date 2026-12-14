@@ -18,7 +18,7 @@ package enum TouchpointStrings {
     package static var voiceModeLabel: String { key("touchpoint.composer.voiceMode") }
     package static var transcriptLabel: String { key("touchpoint.transcript.label") }
     package static var agentSenderLabel: String { key("touchpoint.sender.agent") }
-    /// Default assistant name under participant info (OP-3); web/Android default "AI".
+    /// Default assistant name under participant info; web default "AI".
     package static var assistantSenderLabel: String { key("touchpoint.sender.assistant") }
     package static var youSenderLabel: String { key("touchpoint.sender.you") }
     package static var statusSending: String { key("touchpoint.status.sending") }
@@ -128,16 +128,16 @@ package enum TouchpointStrings {
     package static var voiceMenuLabel: String { key("touchpoint.call.action.menu") }
     package static var audioRouteLabel: String { key("touchpoint.call.action.audioRoute") }
 
-    // MARK: Voice full screen (VO-1…VO-5)
+    // MARK: Voice full screen
 
-    /// Header toggle for the other side's audio (web's Speakers control, VO-4).
+    /// Header toggle for the other side's audio (web's Speakers control).
     package static var speakersLabel: String { key("touchpoint.call.action.speakers") }
     package static var speakersOnValue: String { key("touchpoint.call.speakers.on") }
     package static var speakersOffValue: String { key("touchpoint.call.speakers.off") }
-    /// The ended screen (web's FullscreenVoice terminated branch, VO-2).
+    /// The ended screen (web's FullscreenVoice terminated branch).
     package static var callEndedTitle: String { key("touchpoint.call.ended.title") }
     package static var callEndedBody: String { key("touchpoint.call.ended.body") }
-    /// The failed screen (web's FullscreenError + Retry, VO-2).
+    /// The failed screen (web's FullscreenError + Retry).
     package static var callErrorTitle: String { key("touchpoint.call.error.title") }
     package static var callErrorBody: String { key("touchpoint.call.error.body") }
     package static var callErrorHint: String { key("touchpoint.call.error.hint") }

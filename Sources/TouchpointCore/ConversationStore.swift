@@ -555,7 +555,7 @@ public actor ConversationStore {
         guard let current = DeliveryState(rawValue: row.deliveryState) else {
             throw TouchpointError.malformedPayload("unknown delivery state \(row.deliveryState)")
         }
-        if current == next { return false }   // idempotent no-op (m3)
+        if current == next { return false }   // idempotent no-op
         guard current.canTransition(to: next) else {
             throw TouchpointError.malformedPayload("illegal delivery transition \(row.deliveryState) → \(next.rawValue)")
         }
@@ -604,8 +604,8 @@ public actor ConversationStore {
     private func record(_ c: TouchpointSchemaV1.PersistedConversation) throws -> ConversationRecord {
         var participants = (try? JSONDecoder().decode(ParticipantSet.self, from: c.participantsJSON))
         if participants == nil {
-            // Fail SAFE (C7): a corrupt blob must not read as "no agent present", because the dispatch gate
-            // dispatch gate keys off it. Reconstruct the one fact we still have from the flag.
+            // Fail SAFE: a corrupt blob must not read as "no agent present", because the dispatch gate
+            // keys off it. Reconstruct the one fact we still have from the flag.
             var reconstructed = ParticipantSet()
             if c.humanAgentPresent {
                 reconstructed.join(Participant(id: "unknown-agent", role: .agent, displayName: ""))
@@ -658,7 +658,7 @@ public actor ConversationStore {
         try ctx.save()
     }
 
-    /// Test seam (I1): write the interactive and citations columns as raw plaintext JSON, exactly as
+    /// Test seam: write the interactive and citations columns as raw plaintext JSON, exactly as
     /// rows predating the field sealing did, so the legacy read path can be exercised.
     func writeLegacyFieldsForTesting(clientMessageID: UUID, interactive: Data?, citations: Data?) throws {
         let ctx = ModelContext(container)
@@ -670,7 +670,7 @@ public actor ConversationStore {
         try ctx.save()
     }
 
-    /// Test seam (I1): relocate one row's sealed interactive blob onto another row, so the per-field
+    /// Test seam: relocate one row's sealed interactive blob onto another row, so the per-field
     /// AAD binding can be proven to reject a field sealed under a different client id.
     func moveInteractiveForTesting(from: UUID, to: UUID) throws {
         let ctx = ModelContext(container)
@@ -740,15 +740,11 @@ public actor ConversationStore {
         }
     }
 
-    // MARK: At-rest field sealing (I1)
+    // MARK: At-rest field sealing
 
     // The interactive and citations JSON columns were stored in the clear while only the body was
-    // sealed (open issue I1); both are now sealed at rest with a per-field AAD. The Android SDK does
-    // NOT seal these fields — it writes `interactive_json`/`citations_json` as plaintext columns
-    // (`ConversationStore.kt` insert + `row(...)` read), and carries no `fieldAad`, so there is no
-    // Android format to mirror. This uses the AAD format named in the issue:
-    // "<clientMessageID>:interactive" / "<clientMessageID>:citations" — a deliberate deviation
-    // (iOS seals, Android does not; the Android parity claim in the issue is inaccurate).
+    // sealed; both are now sealed at rest with a per-field AAD:
+    // "<clientMessageID>:interactive" / "<clientMessageID>:citations".
     private static let interactiveField = "interactive"
     private static let citationsField = "citations"
 
@@ -757,7 +753,7 @@ public actor ConversationStore {
     /// tells a sealed blob from legacy plaintext with no schema change (the columns stay `Data?`).
     private static let sealedFieldMarker: UInt8 = 0x01
 
-    /// Per-field associated data (I1): the row's client id joined to the column name, so a sealed
+    /// Per-field associated data: the row's client id joined to the column name, so a sealed
     /// blob relocated onto a different row — or swapped between the interactive and citations
     /// columns of one row — fails to open, exactly as the body's AAD binds it.
     private static func fieldAAD(_ clientMessageID: UUID, _ field: String) -> Data {
@@ -777,7 +773,7 @@ public actor ConversationStore {
     }
 
     /// Opens a field sealed by `sealField`. The legacy-unsealed fallback mirrors the body's intent —
-    /// rows written before I1 must still read — but adapts to this field's legacy form: that form is
+    /// rows written before field sealing must still read — but adapts to this field's legacy form: that form is
     /// plaintext JSON, not a sealed-without-AAD box, so a blob without the marker is returned
     /// unchanged rather than run through an unbound open. A marked blob whose AAD does not match (a
     /// relocated or column-swapped ciphertext) reads as absent — the same unreadable posture the

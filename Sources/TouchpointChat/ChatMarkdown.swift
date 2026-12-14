@@ -19,8 +19,7 @@ import TouchpointCore
 /// `AttributedString` handed straight to it collapses headings, lists and code into undifferentiated
 /// body text. Laying out blocks is the only part worth writing.
 ///
-/// Details taken from that prior art rather than rediscovered, each with a test in
-/// `ChatMarkdownTests`:
+/// Details that are easy to get wrong, each with a test in `ChatMarkdownTests`:
 /// 1. Components arrive **innermost-first**, so the first list component encountered is the
 ///    innermost one. Overwriting while iterating keeps the outermost and silently glues every
 ///    nested item onto its parent.
@@ -32,7 +31,7 @@ import TouchpointCore
 ///    filled before parsing.
 /// 5. A fenced code block keeps a trailing newline, which renders as a blank final line.
 ///
-/// ## HTML, links and bounds (Android parity, gap index MD-1…6)
+/// ## HTML, links and bounds
 /// - **Links** go to `http`, `https`, `mailto` and `tel` only — DOMPurify's defaults, which web
 ///   passes. A web link needs a host. Anything else keeps its text and loses its link. Foundation
 ///   autolinks bare `https://`, `www.` (as `http`) and email addresses (as `mailto`), as web's GFM does.
@@ -40,12 +39,13 @@ import TouchpointCore
 ///   `<strike>` struck, `<br>` a line break, `<a href>` a link; `<script>` and `<style>` are dropped
 ///   **with their content**; any other tag is dropped and its text kept. Foundation hands HTML over
 ///   as literal runs (`.inlineHTML` inside a paragraph, `.blockHTML` for a block of it), so this
-///   file reads them; an HTML block keeps its text but not its emphasis.
-/// - **Bounds** before parsing, as Android's: past ``maximumSourceLength`` characters or
+///   file reads them, one tag at a time even when tags that touch arrive as one run; an HTML block
+///   keeps its text but not its emphasis.
+/// - **Bounds** before parsing: past ``maximumSourceLength`` characters or
 ///   ``maximumNesting`` levels of quotes and lists, the message is shown as its text.
 ///
 /// ## Named deviations from web
-/// - **Images are not rendered**; their alt text is, linked to the image (as Android does). Web
+/// - **Images are not rendered**; their alt text is, linked to the image. Web
 ///   renders `<img>`; fetching images named in transcript text is what kept MarkdownUI out.
 /// - **Task lists** (`- [ ] item`) render their brackets literally, as Foundation does not parse
 ///   them. Web shows a checkbox.
@@ -78,7 +78,7 @@ enum ChatMarkdown {
     static let maximumListItems = 200
     static let maximumTableRows = 50
     static let maximumTableColumns = 10
-    /// Android's bounds (`Markdown.kt` `MAX_SOURCE`, `MAX_DEPTH`), checked before Foundation parses.
+    /// Bounds checked before Foundation parses.
     static let maximumSourceLength = 20_000
     static let maximumNesting = 12
 
@@ -110,7 +110,7 @@ enum ChatMarkdown {
     /// regardless of which block they land in.
     static func prepareInlines(_ attributed: inout AttributedString) {
         attributed = renderingHTML(attributed)
-        // An image is its alt text, linked to the image (Android's rule; web draws the `<img>`).
+        // An image is its alt text, linked to the image (web draws the `<img>`).
         for run in attributed.runs where run.link == nil {
             if let image = run.imageURL { attributed[run.range].link = image }
         }
@@ -150,22 +150,25 @@ enum ChatMarkdown {
                 continue
             }
             if inline.contains(.inlineHTML) {
-                guard let tag = HTMLTag(String(slice.characters)) else { continue }   // a comment, a declaration
-                if let open = dropping {
-                    if tag.closing, tag.name == open { dropping = nil }
-                    continue
-                }
-                switch tag.name {
-                case "script", "style": if !tag.closing { dropping = tag.name }
-                case "b", "strong": bold = max(0, bold + (tag.closing ? -1 : 1))
-                case "i", "em": italic = max(0, italic + (tag.closing ? -1 : 1))
-                case "s", "del", "strike": struck = max(0, struck + (tag.closing ? -1 : 1))
-                case "a": if tag.closing { _ = anchors.popLast() } else { anchors.append(tag.href.flatMap { URL(string: $0) }) }
-                case "br":
-                    var newline = AttributedString("\n")
-                    newline.presentationIntent = run.presentationIntent
-                    out.append(newline)
-                default: break   // any other tag: dropped, its text kept
+                // Pieces of HTML that touch (`<br><br>`, `<b><i>`) share their attributes, so
+                // Foundation hands them over as one run: read each tag in it, in order.
+                for tag in htmlTags(in: String(String.UnicodeScalarView(slice.unicodeScalars))) {
+                    if let open = dropping {
+                        if tag.closing, tag.name == open { dropping = nil }
+                        continue
+                    }
+                    switch tag.name {
+                    case "script", "style": if !tag.closing { dropping = tag.name }
+                    case "b", "strong": bold = max(0, bold + (tag.closing ? -1 : 1))
+                    case "i", "em": italic = max(0, italic + (tag.closing ? -1 : 1))
+                    case "s", "del", "strike": struck = max(0, struck + (tag.closing ? -1 : 1))
+                    case "a": if tag.closing { _ = anchors.popLast() } else { anchors.append(tag.href.flatMap { URL(string: $0) }) }
+                    case "br":
+                        var newline = AttributedString("\n")
+                        newline.presentationIntent = run.presentationIntent
+                        out.append(newline)
+                    default: break   // any other tag: dropped, its text kept
+                    }
                 }
                 continue
             }
@@ -182,25 +185,34 @@ enum ChatMarkdown {
         return out
     }
 
-    /// One literal tag, as Foundation hands it over: `<b>`, `</a>`, `<a href="…">`, `<br/>`.
+    /// The tags in one inline-HTML run, in order. Comments, processing instructions, CDATA and
+    /// declarations are matched too, so a `<`, `>` or quote inside one is never read as a tag; they
+    /// yield nothing. A quoted `>` stays inside its tag. Matched by Unicode scalar, as the parser
+    /// reads it: a combining mark after a quote or a `>` must not hide that character.
+    static func htmlTags(in raw: String) -> [HTMLTag] {
+        let construct = #/<!---?>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/#
+        return raw.matches(of: construct.matchingSemantics(.unicodeScalar)).compactMap { match in
+            guard let name = match.output.2 else { return nil }
+            return HTMLTag(name: String(name), closing: match.output.1?.isEmpty == false,
+                           attributes: String(match.output.3 ?? ""))
+        }
+    }
+
+    /// One literal tag: `<b>`, `</a>`, `<a href="…">`, `<br/>`.
     struct HTMLTag {
         let name: String
         let closing: Bool
         let href: String?
 
-        init?(_ raw: String) {
-            guard let tagPattern = try? Regex(#"^<(/?)([A-Za-z][A-Za-z0-9]*)\b([^>]*)>$"#),
-                  let match = raw.firstMatch(of: tagPattern),
-                  let closing = match.output[1].substring, let name = match.output[2].substring else { return nil }
-            self.closing = !closing.isEmpty
+        init(name: String, closing: Bool, attributes: String) {
+            self.closing = closing
             self.name = name.lowercased()
-            let attributes = match.output[3].substring.map(String.init) ?? ""
-            if let hrefPattern = try? Regex(#"(?i)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#),
-               let h = attributes.firstMatch(of: hrefPattern) {
-                href = (h.output[1].substring ?? h.output[2].substring ?? h.output[3].substring).map(String.init)
-            } else {
+            guard self.name == "a",
+                  let h = attributes.firstMatch(of: #/(?i)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/#.matchingSemantics(.unicodeScalar)) else {
                 href = nil
+                return
             }
+            href = (h.output.1 ?? h.output.2 ?? h.output.3).map(String.init)
         }
     }
 
@@ -262,7 +274,7 @@ enum ChatMarkdown {
     }
 
     /// The links in a piece of text, in order, for VoiceOver actions where the text is one element
-    /// (a list item) and its links would otherwise be unreachable (MD-5).
+    /// (a list item) and its links would otherwise be unreachable.
     static func linkTargets(in text: AttributedString) -> [(label: String, url: URL)] {
         var targets: [(label: String, url: URL)] = []
         var previous: URL?
@@ -509,8 +521,8 @@ struct ChatMarkdownText: View {
 
     /// Each block takes its natural width, up to the column. Web's markdown is a block that hugs
     /// its content inside a `w-fit` bubble and fills the row without one; forcing the full width
-    /// here kept every bubble at the column's width (QA c56) and pinned centred welcome lines to
-    /// the leading edge (QA c22). A caller that needs the full row frames this view itself.
+    /// here kept every bubble at the column's width and pinned centred welcome lines to
+    /// the leading edge. A caller that needs the full row frames this view itself.
     var body: some View {
         VStack(alignment: alignment, spacing: metrics.markdownBlockSpacing) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
@@ -551,7 +563,7 @@ struct ChatMarkdownText: View {
                         ? "\(item.ordinal). \(String(item.text.characters))"
                         : String(item.text.characters))
                     // The item is one element, so its links would be unreachable; offer each as an
-                    // action instead (MD-5).
+                    // action instead.
                     .accessibilityActions {
                         ForEach(Array(ChatMarkdown.linkTargets(in: item.text).enumerated()), id: \.offset) { _, target in
                             Button(target.label) { openURL(target.url) }

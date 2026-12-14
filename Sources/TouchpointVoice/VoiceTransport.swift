@@ -21,8 +21,8 @@ import TouchpointCore
 ///
 /// The Chime SDK is behind `ChimeMeetingSessionDriving` so this actor is tested on macOS.
 public actor VoiceTransport: ContactTransport {
-    /// Owner decision 2026-10-12: long enough for a Wi-Fi → cellular handoff, short enough that the
-    /// agent is not talking to dead air for three minutes.
+    /// Long enough for a Wi-Fi → cellular handoff, short enough that the agent is not talking to
+    /// dead air for three minutes.
     public static let defaultReconnectTimeout: Duration = .seconds(30)
 
     private let driver: any ChimeMeetingSessionDriving
@@ -34,7 +34,7 @@ public actor VoiceTransport: ContactTransport {
     private var muted = false
     /// A mute set while idle is a request for the *next* join; one left over from the last call is not.
     private var muteRequestedForThisCall = false
-    /// Remote playback muted — the Speakers control (VO-4). Like `muted`, remembered across a join
+    /// Remote playback muted — the Speakers control. Like `muted`, remembered across a join
     /// and re-asserted when media starts, because Chime starts each (re)join with playback live.
     private var playbackMuted = false
     private var playbackRequestedForThisCall = false
@@ -67,7 +67,7 @@ public actor VoiceTransport: ContactTransport {
     /// so the gaps between words don't flicker it.
     static let speakingOffDelay: Duration = .milliseconds(500)
 
-    /// Screen sharing. See ``ScreenShareState``; the transitions are the plan's table.
+    /// Screen sharing. See ``ScreenShareState``.
     public private(set) var screenShare: ScreenShareState = .unavailable {
         didSet {
             guard screenShare != oldValue else { return }
@@ -256,7 +256,7 @@ public actor VoiceTransport: ContactTransport {
         muted = newValue
     }
 
-    /// Mutes or unmutes **remote playback** — the Speakers control (VO-4). Before the audio session
+    /// Mutes or unmutes **remote playback** — the Speakers control. Before the audio session
     /// starts the request is remembered and applied when it does; on a live session it is forwarded
     /// at once. Unlike `setMuted`, nothing is thrown: a refused playback mute is not a privacy
     /// concern, and the Speakers toggle reflects the customer's intent either way.

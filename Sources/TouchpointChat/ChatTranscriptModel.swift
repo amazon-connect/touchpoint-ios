@@ -13,7 +13,7 @@ enum TranscriptLayout {
         /// Copy hangs off the end of an inbound run — never the customer's own words, never a
         /// `.system` notice, and never a half-written streaming reply.
         let showsActions: Bool
-        /// Feedback is about the **assistant's** answer (design-01). A human agent's reply is not
+        /// Feedback is about the **assistant's** answer. A human agent's reply is not
         /// rated, and neither is a system notice.
         let allowsFeedback: Bool
         var id: UUID { message.clientMessageID }
@@ -33,8 +33,8 @@ enum TranscriptLayout {
     }
 
     /// Whether the welcome layout is used at all. Not in the phone's bottom-half dock: web has no
-    /// half-height panel on a phone (its `half` covers the screen below 768px), so the design file
-    /// decides there, and it centres no welcome group in a half-height dock (QA c16). The tablet's
+    /// half-height panel on a phone (its `half` covers the screen below 768px), so iOS draws no
+    /// centred welcome group in a half-height dock. The tablet's
     /// right-half panel and the full and mini windows keep it.
     package static func showsWelcomeScreen(enabled: Bool, isBottomDock: Bool) -> Bool {
         enabled && !isBottomDock
@@ -153,7 +153,7 @@ enum TranscriptLayout {
     /// drawn — filtered as unrenderable — goes after the nearest drawn message before it; one whose
     /// message is not loaded at all is older than everything on screen, so it leads. Web appends
     /// "Conversation has ended" last (`conversation.ts:990-1003`). A connection problem is drawn
-    /// after everything else and before that, where Android draws it.
+    /// after everything else and before that.
     static func items(rows: [Row], messages: [Message], notices: [TranscriptNotice], isEnded: Bool,
                       authentication: AuthenticationCard? = nil, connectionProblem: Bool = false,
                       connectFailed: Bool = false) -> [Item] {
@@ -242,11 +242,11 @@ final class ChatTranscriptModel {
     private(set) var notices: [TranscriptNotice] = []
 
     /// The connection dropped and has not recovered: "Connection lost. Please try again." at the
-    /// foot of the transcript. **Deviation from web, matching Android:** web appends that failure
+    /// foot of the transcript. **Deviation from web:** web appends that failure
     /// to the transcript for good (`conversation.ts:944-952`), which after the SDK's automatic
-    /// reconnect tells the customer to retry something that already recovered. Android's
-    /// `TranscriptState.problem` clears when the contact is connected again, when a message gets
-    /// through, or when the customer dismisses it; so does this.
+    /// reconnect tells the customer to retry something that already recovered. Here it
+    /// clears when the contact is connected again, when a message gets through, or when the
+    /// customer dismisses it.
     private(set) var connectionProblem = false
 
     /// The customer tapped the connection-problem row away.
@@ -366,7 +366,7 @@ final class ChatTranscriptModel {
     private(set) var escalated = false
 
     /// The live participant set, kept so participant info can name an agent by their Connect
-    /// display name where the wire carried one (OP-3). Empty until the first `participantsChanged`.
+    /// display name where the wire carried one. Empty until the first `participantsChanged`.
     private(set) var participantSet = ParticipantSet()
 
     /// The display name for a participant id, when the set carries one — used to name an agent under
@@ -476,14 +476,14 @@ final class ChatTranscriptModel {
             // The sent transition carries the server's id and ordering, so an acked echo leaves the
             // unsequenced tail and lands in transcript order — matching what the store would return.
             replace(at: i, with: messages[i].applying(update))
-            // A message getting through is the news that the problem has passed (Android).
+            // A message getting through is the news that the problem has passed.
             if update.state == .sent { connectionProblem = false }
         case .stateChanged(let s):
             // Web's notice is an alert like the others (`Announcements.tsx:87-98`). Gated like
             // messages: a surface opening on a contact that ended earlier is not hearing news.
             if case .ended = s, !isEnded, initialLoaded { pendingAnnouncements.append(TouchpointStrings.endedStatus) }
             state = s
-            // Connected again: the drop is over (Android's `problem && s != Connected`).
+            // Connected again: the drop is over.
             if s == .connected { connectionProblem = false }
             // A new start, or a connection, supersedes a failed one.
             if s == .connecting || s == .connected { connectFailed = false }
@@ -650,7 +650,7 @@ final class ChatTranscriptModel {
     /// Role-aware: a supervisor barge-in is named, which is the point of breaking the group for it.
     /// Web's announcement for a response (`Announcements.tsx` `conversationAnnouncement`): its
     /// words, then a file's name and a guide, "Response received" when there is nothing to say, and
-    /// how many options it offers (CV-3). Not the sender: web does not say who.
+    /// how many options it offers. Not the sender: web does not say who.
     nonisolated static func arrivalAnnouncement(_ m: Message) -> String {
         var parts: [String] = []
         let spoken = ChatMarkdown.spokenText(m.body)

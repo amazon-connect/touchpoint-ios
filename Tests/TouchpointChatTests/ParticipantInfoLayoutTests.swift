@@ -55,7 +55,7 @@ struct ParticipantInfoLayoutTests {
         return (minX, maxX)
     }
 
-    @Test("An icon avatar is a 20pt primary-10 disc for every role (c60, c64)")
+    @Test("An icon avatar is a 20pt primary-10 disc for every role")
     func iconAvatar() {
         for role in [ChatOptions.AvatarRole.you, .agent, .bot] {
             // Rendered in a wider frame, so its own extent is measured rather than the frame's.
@@ -74,7 +74,7 @@ struct ParticipantInfoLayoutTests {
         #expect(box.maxX - box.minX + 1 <= 16 && box.maxY - box.minY + 1 <= 16 && box.maxX > box.minX, "\(box)")
     }
 
-    @Test("Under participant info the customer's message stays trailing behind the 48pt gutter (c57, c58)")
+    @Test("Under participant info the customer's message stays trailing behind the 48pt gutter")
     func userRowTrailing() {
         let message = outbound("Where is my card?")
         let (withInfo, _) = ink(row(message, options: info, startsRun: false), width: 390)
@@ -86,7 +86,7 @@ struct ParticipantInfoLayoutTests {
         #expect(long.minX >= 48, "a wrapped user message reaches \(long.minX), inside the 48pt gutter")
     }
 
-    @Test("Only the first message of a customer run carries the avatar and You header, trailing (c59)")
+    @Test("Only the first message of a customer run carries the avatar and You header, trailing")
     func userHeaderOncePerRun() {
         let message = outbound("Where is my card?")
         let (first, bytes) = ink(row(message, options: info, startsRun: true), width: 390)
@@ -97,14 +97,14 @@ struct ParticipantInfoLayoutTests {
         #expect(header.minX > 300 && header.maxX >= 380, "header ink spans \(header)")
     }
 
-    @Test("A bubbled agent message keeps 40pt clear on its trailing side (c57)")
+    @Test("A bubbled agent message keeps 40pt clear on its trailing side")
     func agentBubbleMargin() {
         let options = TouchpointChatOptions(agentMessageBubble: true)
         let (box, _) = ink(row(inbound(String(repeating: "word ", count: 60)), options: options, startsRun: true), width: 390)
         #expect(box.maxX <= 390 - 40, "the agent bubble reaches \(box.maxX) of 390")
     }
 
-    @Test("Under participant info the content starts 32pt in: a 24pt avatar column and an 8pt gap (c61)")
+    @Test("Under participant info the content starts 32pt in: a 24pt avatar column and an 8pt gap")
     func agentContentInset() {
         let (box, bytes) = ink(row(inbound(String(repeating: "word ", count: 30)), options: info, startsRun: false), width: 390)
         // A continuation row has no avatar, so its first ink is the words.
@@ -112,7 +112,7 @@ struct ParticipantInfoLayoutTests {
         #expect(abs(words.minX - 32) <= 2, "content starts at \(words.minX)")
     }
 
-    @Test("The customer's status row sits 4pt in from the trailing edge (c28)")
+    @Test("The customer's status row sits 4pt in from the trailing edge")
     func statusInset() {
         let (box, bytes) = ink(row(outbound("Hi"), options: TouchpointChatOptions(userMessageBubble: false), startsRun: true), width: 390)
         // The bottom 16 rows are the status row ("Sent" and its glyph).

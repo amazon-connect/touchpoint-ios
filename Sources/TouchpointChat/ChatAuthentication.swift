@@ -173,7 +173,7 @@ extension ConnectChatTransport {
             setAuthentication(.failed)
             // Also surface it to the host's error stream: the SDK's sign-in card swallows this throw
             // (it only shows the card as failed), so without this a redirect or `state` mismatch —
-            // the scheme-squat / CSRF rejection — would never reach a host security log (I6, BSC40).
+            // the scheme-squat / CSRF rejection — would never reach a host security log.
             yield(.securityRejection(.invalidConfiguration("sign-in redirect did not match")))
             throw TouchpointError.invalidConfiguration("sign-in redirect did not match")
         }

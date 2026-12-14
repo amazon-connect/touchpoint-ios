@@ -50,9 +50,10 @@ GitHub provides additional documentation on
 
 ### What we look for
 
-- **No secrets.** No credentials, account identifiers, internal hostnames or internal links in
-  source, tests, docs or commit messages. `Scripts/scan-secrets.sh` checks the files. Nothing
-  checks commit messages, so check those yourself.
+- **No secrets.** No credentials, account identifiers, private hostnames or private links in
+  source, tests, docs or commit messages. `Scripts/scan-secrets.sh` checks for credentials and
+  account identifiers; hostnames and links are yours to check, or to add through
+  `TP_SCAN_PATTERNS`. Nothing checks commit messages, so check those yourself.
 - **Library code does not crash the host.** No `fatalError`, `precondition`, `assert`, `exit` or
   force-unwrap in `Sources/`. `Scripts/lint.sh` checks this.
 - **Sizes scale with Dynamic Type.** No literal font sizes (`.font(.system(size: 15))`) and no

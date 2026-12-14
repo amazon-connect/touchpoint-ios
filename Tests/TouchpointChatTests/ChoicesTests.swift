@@ -26,7 +26,7 @@ struct ChoicesTests {
 
     // MARK: Decoding
 
-    @Test("QuickReply and ListPicker: element titles are both id and text; `replies` is read too; an untitled element is web's Option N (CV-7)")
+    @Test("QuickReply and ListPicker: element titles are both id and text; `replies` is read too; an untitled element is web's Option N")
     func connectTemplates() {
         #expect(offer.choices == [InteractiveChoice(id: "Yes", text: "Yes"), InteractiveChoice(id: "No", text: "No")])
         let replies = content("ListPicker", """
@@ -75,7 +75,7 @@ struct ChoicesTests {
         let data = try #require(obj["data"] as? [String: Any])
         #expect((data["content"] as? [String: Any])?["title"] as? String == "Replacement card")
         let payload = try #require(data["modalityPayload"] as? [String: Any])
-        // The flow rejects any key in modalityPayload beyond request and context; web's is empty (CV-5).
+        // The flow rejects any key in modalityPayload beyond request and context; web's is empty.
         #expect(Set(payload.keys) == ["request", "context"])
         #expect((payload["context"] as? [String: Any])?.isEmpty == true)
         #expect(((payload["request"] as? [String: Any])?["structured"] as? [String: Any])?["choiceId"] as? String == "card")

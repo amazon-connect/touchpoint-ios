@@ -3,7 +3,7 @@ import Testing
 import TouchpointCore
 @testable import TouchpointChat
 
-// MARK: - Attachments (gap index AT-1…7)
+// MARK: - Attachments
 //
 // The vendor SDK uploads and signs downloads; these tests cover what the SDK adds around it: the
 // message carrier, the transport mapping (live and history), the session API, the composer's
@@ -77,7 +77,7 @@ struct AttachmentTests {
         #expect(m.attachment == receipt)
     }
 
-    @Test("A3: history keeps attachments, the customer's own as outbound (AT-6)")
+    @Test("A3: history keeps attachments, the customer's own as outbound")
     func historyMapping() async throws {
         let d = FakeChatDriver()
         await d.setPages([RawTranscriptPage(items: [attachmentItem(id: "h1"), attachmentItem(id: "h2", outgoing: true)], nextToken: nil)])
@@ -126,7 +126,7 @@ struct AttachmentTests {
     }
 
     @MainActor
-    @Test("A9: the downloaded transcript leaves attachments out (AT-7)")
+    @Test("A9: the downloaded transcript leaves attachments out")
     func transcriptExclusion() throws {
         let text = ChatSettingsPanel.transcript([
             try message(body: "Here it is", direction: .outbound, attachment: nil),

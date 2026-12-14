@@ -50,7 +50,7 @@ public struct TouchpointSuggestedReplies: View {
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        // Web's choice rows carry the Send icon at 16, the size of the composer's (QA c42).
+                        // Web's choice rows carry the Send icon at 16, the size of the composer's.
                         TouchpointIconView(.send, size: metrics.iconGlyphSize)
                             .foregroundStyle(theme.primary(.t90))
                     }

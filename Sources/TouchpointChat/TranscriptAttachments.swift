@@ -3,7 +3,7 @@ import SwiftUI
 import TouchpointCore
 import UniformTypeIdentifiers
 
-// Attachments (gap index AT-1…7), after web's `Input.tsx:63-300` and
+// Attachments, after web's `Input.tsx:63-300` and
 // `Messages.tsx:194-215`. The vendor chat SDK uploads and signs downloads; this file is the rules
 // and views around it.
 

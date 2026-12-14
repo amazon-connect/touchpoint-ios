@@ -3,13 +3,13 @@ import Testing
 import TouchpointCore
 @testable import TouchpointLiveSync
 
-// MARK: - The four defects
+// MARK: - Regressions
 
 extension LiveSyncStubBackedSuites {
-    @Suite("Live Sync defects fixed on absorption", .serialized)
+    @Suite("Live Sync regressions", .serialized)
     @MainActor
-    struct LiveSyncDefectTests {
-        @Test("D1: after the socket loop ends on its own, connect() works again (it used to be a silent no-op)")
+    struct LiveSyncRegressionTests {
+        @Test("D1: after the socket loop ends on its own, connect() works again")
         func reconnectAfterSelfTerminatedLoop() async throws {
             let transports = FakeTransportFactory()
             var policy = ReconnectionPolicy.default
@@ -340,7 +340,7 @@ extension LiveSyncStubBackedSuites {
             #expect(await eventually { t.closed })
         }
 
-        @Test("T7 (M1): a disconnect that lands while credentials are being fetched does not leave a socket open")
+        @Test("T7: a disconnect that lands while credentials are being fetched does not leave a socket open")
         func disconnectDuringVendOpensNothing() async throws {
             let credentials = FakeCredentialSource()
             await credentials.delayNextVend(.milliseconds(200))
@@ -354,7 +354,7 @@ extension LiveSyncStubBackedSuites {
             #expect(client.connectionState == .disconnected)
         }
 
-        @Test("T8 (M2): a 403 on the context POST invalidates and backs off in place — no restart, attempts keep growing")
+        @Test("T8: a 403 on the context POST invalidates and backs off in place — no restart, attempts keep growing")
         func authFailureBacksOffInPlace() async throws {
             StubURLProtocol.reset(statusCode: 403, body: Data(#"{"message":"Forbidden"}"#.utf8))
             let credentials = FakeCredentialSource()
@@ -371,7 +371,7 @@ extension LiveSyncStubBackedSuites {
             #expect(clock.slept[2] > clock.slept[0], "backoff did not grow across auth failures")
         }
 
-        @Test("T9 (M3): a refused handshake (HTTP 403) invalidates the cached key before the retry")
+        @Test("T9: a refused handshake (HTTP 403) invalidates the cached key before the retry")
         func handshakeRefusedInvalidates() async throws {
             let credentials = FakeCredentialSource()
             let transports = FakeTransportFactory()
@@ -383,7 +383,7 @@ extension LiveSyncStubBackedSuites {
             #expect(await transports.waitFor(2) != nil)
         }
 
-        @Test("T10 (m8): frames queued before disconnect() do not reach the host after it")
+        @Test("T10: frames queued before disconnect() do not reach the host after it")
         func noFramesAfterDisconnect() async throws {
             let transports = FakeTransportFactory()
             let client = try makeTestClient(transports: transports)

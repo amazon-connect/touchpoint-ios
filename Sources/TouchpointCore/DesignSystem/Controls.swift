@@ -134,7 +134,7 @@ package struct TouchpointIconButtonStyle: ButtonStyle {
     }
 }
 
-/// A suggested-reply chip (design-05…12): a pill with the quiet tier-10 fill and tier-90 label,
+/// A suggested-reply chip: a pill with the quiet tier-10 fill and tier-90 label,
 /// never shorter than the tap floor. Pressed tints.
 ///
 /// Disabled drops to tier 40 — an inactive control, which WCAG 1.4.11 exempts. The one a reader
@@ -148,7 +148,7 @@ package struct TouchpointChipStyle: ButtonStyle {
 
     package func makeBody(configuration: Configuration) -> some View {
         MetricsReader { theme, metrics in
-            // design-05…12: small, light pills under the agent's message — a quiet shortcut row, not
+            // Small, light pills under the agent's message — a quiet shortcut row, not
             // a set of buttons. Tier-5 on the flat card; tier-10 on glass, where tier-5 vanishes.
             let fill = theme.surface == .flat ? ThemeTier.t5 : ThemeTier.t10
             configuration.label

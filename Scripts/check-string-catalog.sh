@@ -43,7 +43,7 @@ hits=$(grep -rnE '\b(Text|Button|Label|Toggle|TextField|SecureField|Link|Section
     "$SOURCES" --include='*.swift' | grep -v '/TouchpointStrings.swift:' || true)
 if [ -n "$hits" ]; then echo "$hits"; echo "FAIL: user-facing string literal bypasses the String Catalog"; exit 1; fi
 
-# LN-1: the translations in the catalog must equal what Scripts/web_copy.py generates from the
+# The translations in the catalog must equal what Scripts/web_copy.py generates from the
 # committed snapshot of Touchpoint web's copy (Scripts/web-copy.json). Drift — an edited
 # translation, a stale mapping, a catalog Xcode reformatted — fails here. `check` also re-asserts
 # every key has an `en` value. See Scripts/web_copy.py for how to re-run after new keys land.

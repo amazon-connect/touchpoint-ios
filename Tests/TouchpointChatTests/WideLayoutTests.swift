@@ -4,12 +4,12 @@ import TouchpointCore
 
 @testable import TouchpointChat
 
-/// B6 tablets / wide layouts (TB-1…TB-3). The width thresholds are pure and tested here; the layout
-/// they drive is checked on the simulator by the integrator. Breakpoints are web's, matched by the
-/// Android SDK (`TouchpointMetrics.kt`): 768, 1280, the 640 content cap, the 632 half-panel.
-@Suite("Tablet and wide layouts (B6)")
+/// Tablets / wide layouts. The width thresholds are pure and tested here; the layout
+/// they drive is checked on a simulator. Breakpoints are web's:
+/// 768, 1280, the 640 content cap, the 632 half-panel.
+@Suite("Tablet and wide layouts")
 struct WideLayoutTests {
-    @Test("The breakpoints are web's / Android's: 768, 1280, 640 content, 632 half-panel")
+    @Test("The breakpoints are web's: 768, 1280, 640 content, 632 half-panel")
     func constants() {
         #expect(WideLayout.wideBreakpoint == 768)
         #expect(WideLayout.largeWindow == 1280)
@@ -18,9 +18,9 @@ struct WideLayoutTests {
         #expect(WideLayout.narrowInset == 8 && WideLayout.wideInset == 12)
     }
 
-    // MARK: TB-1 content cap + inset
+    // MARK: Content cap + inset
 
-    @Test("TB-1: a phone fills the surface; from 768 the content caps at 640")
+    @Test("A phone fills the surface; from 768 the content caps at 640")
     func contentWidth() {
         #expect(WideLayout.contentWidth(390) == nil)     // iPhone portrait
         #expect(WideLayout.contentWidth(767) == nil)     // just below the breakpoint
@@ -29,7 +29,7 @@ struct WideLayoutTests {
         #expect(!WideLayout.isWide(767) && WideLayout.isWide(768))
     }
 
-    @Test("TB-1: the block inset is 8 on a phone and 12 when wide, scaled with text")
+    @Test("The block inset is 8 on a phone and 12 when wide, scaled with text")
     func blockInset() {
         #expect(WideLayout.blockInset(390, scale: 1) == 8)
         #expect(WideLayout.blockInset(768, scale: 1) == 12)
@@ -37,9 +37,9 @@ struct WideLayoutTests {
         #expect(WideLayout.blockInset(390, scale: 2) == 16)
     }
 
-    // MARK: TB-2 floating header
+    // MARK: Floating header
 
-    @Test("TB-2: the header floats over the content from a 768-wide surface")
+    @Test("The header floats over the content from a 768-wide surface")
     func headerFloats() {
         #expect(!WideLayout.headerFloats(500))
         #expect(!WideLayout.headerFloats(767))
@@ -47,9 +47,9 @@ struct WideLayoutTests {
         #expect(WideLayout.headerFloats(1200))
     }
 
-    // MARK: TB-3 half-screen dock
+    // MARK: Half-screen dock
 
-    @Test("TB-3: a phone keeps the bottom-half dock; a tablet docks the right half, 632 from 1280")
+    @Test("A phone keeps the bottom-half dock; a tablet docks the right half, 632 from 1280")
     func halfPanelWidth() {
         #expect(WideLayout.halfPanelWidth(windowWidth: 390) == nil)        // phone → bottom-half dock
         #expect(WideLayout.halfPanelWidth(windowWidth: 767) == nil)

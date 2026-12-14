@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TouchpointCore
 
-/// LN-1 (web's languages) and OP-7 (host string overrides). Serialised because the language
+/// Web's languages and host string overrides. Serialised because the language
 /// override and the override map are process-wide; each test that touches them resets in `defer`.
 @Suite("Localization", .serialized)
 struct LocalizationTests {
@@ -109,7 +109,7 @@ struct LocalizationTests {
         #expect(TouchpointStrings.sendButtonLabel == "Send")
     }
 
-    // MARK: TouchpointCopy.overrides — OP-7
+    // MARK: TouchpointCopy.overrides
 
     @Test("A host override wins over the bundled translation")
     func overrideWins() {

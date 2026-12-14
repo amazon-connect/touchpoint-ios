@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Message projection and roles")
 struct MessageProjectionTests {
-    @Test("Every schema-v1 field survives the store → Message projection, including the empty increment-2 fields")
+    @Test("Every schema-v1 field survives the store → Message projection, including the empty optional fields (interactive, citations, streaming)")
     func projectionRoundTrip() throws {
         let client = UUID()
         let created = Date(timeIntervalSince1970: 1_700_000_000)
@@ -30,13 +30,13 @@ struct MessageProjectionTests {
         #expect(m.citations.count == 1 && m.citations.first?.title == "Fees schedule")
         #expect(m.interactive?.templateType == "ListPicker")
 
-        // Empty increment-2 fields project to empty, not to a failure.
+        // Empty optional fields project to empty, not to a failure.
         let bare = Message(StoredMessage(clientMessageID: client, body: "x", direction: .outbound, participantRole: .customer, deliveryState: .sending))
         #expect(bare.id == client && bare.serverMessageID == nil && bare.participantID == nil)
         #expect(bare.interactive == nil && bare.citations.isEmpty && bare.isStreaming == false)
     }
 
-    @Test("Malformed increment-2 blobs project leniently rather than dropping the message")
+    @Test("Malformed interactive and citations blobs project leniently rather than dropping the message")
     func malformedBlobsAreLenient() {
         let m = Message(StoredMessage(clientMessageID: UUID(), body: "x", direction: .inbound, participantRole: .assistant, deliveryState: .delivered, interactiveJSON: Data([0xFF]), citationsJSON: Data([0x00])))
         #expect(m.interactive == nil)

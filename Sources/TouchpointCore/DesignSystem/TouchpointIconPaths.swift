@@ -2,8 +2,8 @@ import CoreGraphics
 
 // Generated once from the web SDK's `src/components/ui/Icons.tsx` (touchpoint HEAD 40b4ffe): each
 // icon's `<path d>` strings verbatim, in a 24×24 viewBox, with their fill rule. Web's icons are
-// the Touchpoint design system's; drawing their paths is what makes the iOS icons match (design QA
-// c03 and others). Regenerate by copying the strings again; nothing here is hand-edited.
+// the Touchpoint design system's; drawing their paths is what makes the iOS icons match.
+// Regenerate by copying the strings again; nothing here is hand-edited.
 
 extension TouchpointIcon {
     /// The filled paths of the icon, in viewBox units. Empty for `.guide`, which is stroked.

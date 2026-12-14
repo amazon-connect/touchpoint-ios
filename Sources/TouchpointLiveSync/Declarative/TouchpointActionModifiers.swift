@@ -67,8 +67,8 @@ extension View {
     ///     }
     /// ```
     ///
-    /// Action names never enter the accessibility tree. The prior art pushed integrators to put
-    /// machine identifiers in `accessibilityLabel`, so VoiceOver read `"NumPassengers"` aloud; here the
+    /// Action names never enter the accessibility tree. Putting a machine identifier in
+    /// `accessibilityLabel` would make VoiceOver read `"NumPassengers"` aloud; here the
     /// declaration is a preference, invisible to assistive technology, and the view keeps whatever
     /// human label it has.
     ///

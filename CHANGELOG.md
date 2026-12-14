@@ -11,6 +11,13 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ### Added
 
+- `TouchpointLiveSync`: Live Sync session keys. Every connect declares `protocol=2`. The client
+  takes the session key the service sends for the conversation, sends it as `nlx-session-key` on
+  each context post, and reconnects with a single-use ticket from `.../reconnect-ticket`. A service that checks session
+  keys can then refuse requests for the conversation that don't carry one. On a fresh connection,
+  context posts wait up to 2.5 seconds for the key. Pass `sessionKeyStore:` to keep the key in the
+  Keychain across a relaunch; without it the key is held in memory only. `teardown()` deletes it.
+  `LiveSyncClient.sessionKey` returns it, for a Live Sync Script step your app posts itself.
 - `TouchpointCore`: `TouchpointSession.startChat(credentials:)` and `startVoice(credentials:)`
   start a contact your app has already started, the counterpart of web's `details` and
   `voiceDetails` given as a value. Your backend is not called for that start; chat credentials
@@ -29,6 +36,13 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ### Changed
 
+- `TouchpointLiveSync`: one `LiveSyncClient` runs a contact at a time in an app. Connecting a
+  client stops any other client for the same contact, which reports `.invalidConfiguration` and
+  stays stopped while the newer one runs.
+- `TouchpointLiveSync`: a 403 no longer refreshes the API key every time. A refused context post
+  or reconnect ticket refreshes it once. A refused handshake refreshes it once and retries at once,
+  then backs off, refreshing again on every fifth refusal until a socket opens. A 401 on the
+  handshake or a context post still refreshes every time.
 - `TouchpointCore`: every start is `.connecting` from the call, while its credentials resolve,
   not only once they have arrived; `contactID` is `nil` until they do. A start whose credentials
   fail returns to `.idle` and emits `failed` before it throws; an `end()` in that window returns
@@ -37,6 +51,19 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   accepted, as web queues it, rather than refused for having no contact: its echo shows at once,
   and it goes out through the outbox once connected, or becomes `failed` if the start fails or is
   ended.
+
+### Fixed
+
+- `TouchpointChat`: HTML tags that touch each other in an assistant message now each take effect.
+  `<br><br>` breaks the line twice, leaving a blank line as on Touchpoint for the web, where before
+  both breaks were dropped and the words on either side ran together. Adjacent `<b>`, `<strong>`,
+  `<i>`, `<em>`, `<s>`, `<del>`, `<strike>` and `<a>` tags now apply too, and a `<script>` or
+  `<style>` next to another tag is dropped with its content instead of showing it, and the text
+  after it is no longer lost.
+- `TouchpointChat`: a `>` inside a quoted attribute value no longer ends an inline HTML tag. Such a
+  tag was dropped whole, so a `<script>` with one showed its content and an `<a>` lost its link.
+- `TouchpointChat`: a hyphenated tag name is its own tag. `<b-x>` was read as `<b>` and `<br-x>` as
+  `<br>`.
 
 ## [0.1.0] - 2026-11-10
 

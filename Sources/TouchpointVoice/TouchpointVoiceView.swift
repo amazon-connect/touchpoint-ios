@@ -78,7 +78,7 @@ public struct TouchpointVoiceView: View {
         .onChange(of: model.call.state, initial: true) { _, state in model.callStateChanged(state) }
     }
 
-    // MARK: Header — Speakers, Minimise, red close (VO-1)
+    // MARK: Header — Speakers, Minimise, red close
 
     // Deviation: web's header also carries Restart and Settings; here it is the Speakers toggle,
     // Minimise when the host offers one (an iOS addition), and the red close, as the voice
@@ -138,7 +138,7 @@ public struct TouchpointVoiceView: View {
         }
     }
 
-    // MARK: Content by screen (VO-1, VO-2)
+    // MARK: Content by screen
 
     @ViewBuilder
     private var content: some View {

@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The collapsed affordance (design-04): a translucent disc carrying the assistant's mark, floating
+/// The collapsed affordance: a translucent disc carrying the assistant's mark, floating
 /// over the host's screen. 56pt at the default text size, with the SDK's surface behind it so it
 /// reads as the same material as the panel it opens.
 ///
-/// A label may ride alongside the glyph, as the bank screens' pill does; without one the button is
+/// A label may ride alongside the glyph; without one the button is
 /// a circle.
 @MainActor
 public struct TouchpointLaunchButton: View {
@@ -15,11 +15,11 @@ public struct TouchpointLaunchButton: View {
 
     /// How the launcher is filled.
     public enum Style: Sendable {
-        /// The vendor template's translucent disc (design-04): the SDK's own surface, which reads
+        /// A translucent disc: the SDK's own surface, which reads
         /// as the same material as the panel it opens. Suits a host screen whose backdrop the
         /// launcher can safely borrow.
         case surface
-        /// A solid brand pill, as the bank screens show the assistant affordance (design-05…12).
+        /// A solid brand pill.
         /// Use it over busy or light host content, where a translucent fill cannot guarantee the
         /// label's contrast.
         case prominent

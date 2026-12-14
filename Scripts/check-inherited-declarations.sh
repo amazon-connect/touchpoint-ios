@@ -1,11 +1,10 @@
 #!/bin/sh
-# Inherited-declaration gate — the iOS counterpart of Android's check-manifests.
+# Inherited-declaration gate.
 #
 # Everything a resolved dependency ships in its PrivacyInfo.xcprivacy merges into the HOST app's
 # privacy report when the host links it: a data type Apple's nutrition label then lists in the
 # host's name, an accessed-API "required reason", a tracking flag, a tracking domain. So what the
-# SDK's dependencies declare is a reviewed list, exactly as Android treats the Android manifest
-# merge. This gate walks what the SDK ACTUALLY links — the transitive closure of TouchpointChat and
+# SDK's dependencies declare is a reviewed list. This gate walks what the SDK ACTUALLY links — the transitive closure of TouchpointChat and
 # TouchpointVoice, not every xcframework an umbrella package happens to vend — reads each binary's
 # device-slice manifest and each source target's manifest resource, and fails with a diff when the set or any declaration
 # changes. A dependency bump that quietly adds a permission-shaped declaration cannot pass unseen.
