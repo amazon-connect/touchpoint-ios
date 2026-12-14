@@ -1821,6 +1821,27 @@ struct ConnectingDuringVendTests {
         #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == Self.chat)
     }
 
+    @Test("A late result for the contact a newer start is still recording leaves that contact's credentials alone")
+    func lateResultWhileTheNewerStartRecords() async throws {
+        let t = StubTransport()
+        let (session, broker, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let abandoned = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await abandoned.next() } }
+        #expect(await eventually { abandoned.isWaiting })
+        await session.end()
+        let newer = CredentialGate<ChatContactCredentials>()
+        let restarting = Task { try await session.startChat { try await newer.next() } }
+        #expect(await eventually { newer.isWaiting })
+        for i in 0..<80 { _ = try await session.send("m\(i)") }   // a long recording window
+        newer.release(Self.chat)
+        abandoned.release(Self.chat)                               // lands while the newer start records
+        await #expect(throws: TouchpointError.self) { try await starting.value }
+        try await restarting.value
+        #expect(await eventually { session.state == .connected })
+        #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == Self.chat)
+    }
+
     @Test("A stored contact can be resumed after end() cancelled a start, and ending it then tears it down")
     func resumeAfterCancelledStart() async throws {
         let keychain = InMemoryKeychainStore()
@@ -1905,7 +1926,10 @@ struct ConnectingDuringVendTests {
             let inWindow = session.state == .connecting && session.contactID == nil
             await session.end()
             let started = (try? await starting.value) != nil
-            if inWindow, !started {
+            // Rows under the contact mean the end landed while they were being recorded, not
+            // while the credentials were still on their way.
+            let recorded = !(((try? await session.transcript(contactID: Self.chat.contactID)) ?? []).isEmpty)
+            if inWindow, !started, recorded {
                 ended += 1
                 #expect(await eventually { Set(await failedDeliveries(collector)) == Set(sent) }, "every held message fails, once")
                 #expect(await failedDeliveries(collector).count == sent.count)
@@ -1915,7 +1939,7 @@ struct ConnectingDuringVendTests {
             }
             pump.cancel()
         }
-        #expect(ended > 0, "the end never landed inside the window")
+        #expect(ended > 0, "the end never landed while the held messages were being recorded")
     }
 
     private func failedDeliveries(_ c: EventCollector) async -> [UUID] {

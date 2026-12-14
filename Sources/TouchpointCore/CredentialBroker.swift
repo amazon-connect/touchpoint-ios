@@ -64,8 +64,13 @@ public actor CredentialBroker: LiveSyncCredentialSource {
     // MARK: Contact credentials — pass-through, error-mapped
 
     public func startChatContact(_ request: ChatContactRequest) async throws -> ChatContactCredentials {
-        let c = try await vend { try await backend.startChatContact(request) }
-        return await adoptChatContact(c)
+        await adoptChatContact(try await vendChatContact(request))
+    }
+
+    /// The backend's credentials, not yet persisted: the session persists them once it knows the
+    /// start is still wanted.
+    func vendChatContact(_ request: ChatContactRequest) async throws -> ChatContactCredentials {
+        try await vend { try await backend.startChatContact(request) }
     }
 
     /// Takes on chat credentials for a contact, whether the backend just vended them or the host
@@ -76,12 +81,12 @@ public actor CredentialBroker: LiveSyncCredentialSource {
         return credentials
     }
 
-    /// Chat credentials the host supplied for a contact it started itself: refused if already
-    /// expired, then adopted exactly like vended ones. Only this path is checked, against the
-    /// broker's clock; a backend's reply is fresh by construction.
-    func adoptSuppliedChatContact(_ credentials: ChatContactCredentials) async throws -> ChatContactCredentials {
+    /// Credentials the host supplied for a contact it started itself, refused if already expired.
+    /// Only this path is checked, against the broker's clock; a backend's reply is fresh by
+    /// construction. Chat credentials that pass are then adopted like vended ones.
+    func checkSupplied<C: ExpiringCredentials>(_ credentials: C) throws -> C {
         try rejectIfExpired(credentials)
-        return await adoptChatContact(credentials)
+        return credentials
     }
 
     /// The persisted chat credentials for a contact started on this device, if still held.
@@ -95,21 +100,10 @@ public actor CredentialBroker: LiveSyncCredentialSource {
         try? await keychain.delete(Self.contactKey(contactID))
     }
 
+    /// Voice credentials are not persisted: a dropped call cannot be rejoined, so there is nothing
+    /// to resume.
     public func startVoiceContact(_ request: VoiceContactRequest) async throws -> VoiceContactCredentials {
-        let c = try await vend { try await backend.startVoiceContact(request) }
-        return adoptVoiceContact(c)
-    }
-
-    /// The voice counterpart of `adoptChatContact`. Voice credentials are not persisted: a dropped
-    /// call cannot be rejoined, so there is nothing to resume.
-    func adoptVoiceContact(_ credentials: VoiceContactCredentials) -> VoiceContactCredentials {
-        credentials
-    }
-
-    /// The voice counterpart of `adoptSuppliedChatContact`.
-    func adoptSuppliedVoiceContact(_ credentials: VoiceContactCredentials) throws -> VoiceContactCredentials {
-        try rejectIfExpired(credentials)
-        return adoptVoiceContact(credentials)
+        try await vend { try await backend.startVoiceContact(request) }
     }
 
     /// An `expiresAt` that is not after now means the contact can no longer be joined. Thrown as a

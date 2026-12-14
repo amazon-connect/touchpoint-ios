@@ -432,6 +432,58 @@ struct VoiceCallStartContactTests {
         if case .credentialVendingFailed(let u)? = errors.value.first { #expect(u.hasSuffix("(-1001)")) } else { Issue.record("error: \(errors.value)") }
     }
 
+    @Test("Retry after a start whose credentials failed reports only the new call's errors")
+    func retryAfterFailedVendReportsOnce() async throws {
+        let errors = Capture<[TouchpointError]>([])
+        let runs = Capture<Int>(0)
+        let expired = VoiceContactCredentials(contactID: "c-old", participantID: "p", participantToken: "t",
+                                              meetingJSON: VoiceFixtures.meetingJSON, attendeeJSON: VoiceFixtures.attendeeJSON,
+                                              expiresAt: Date().addingTimeInterval(-5))
+        let rig = try await Rig.make(backend: VoiceStubBackend(), startContact: { session in
+            runs.value += 1
+            try await session.startVoice(credentials: runs.value == 1 ? expired : VoiceFixtures.credentials())
+        })
+        rig.call.onError = { errors.value.append($0) }
+        try await rig.call.start()
+        let id = try #require(rig.call.callID)
+        #expect(await rig.sys.performStart(id)); await rig.sys.activateAudio()
+        #expect(await eventuallyOnMain { rig.call.state == .ended(.credentialVendingFailed) })
+        #expect(errors.value.count == 1)
+        try await rig.call.start()                                    // Retry
+        _ = try await rig.systemStarts()
+        rig.meeting.started()
+        #expect(await eventuallyOnMain { rig.call.state == .connected })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(errors.value.count == 1, "the first call's failure is not reported again: \(errors.value)")
+    }
+
+    @Test("A start abandoned by a hang-up reports nothing, to that call or to the next one")
+    func abandonedStartReportsNothing() async throws {
+        let errors = Capture<[TouchpointError]>([])
+        let gate = VoiceGate()
+        let runs = Capture<Int>(0)
+        let rig = try await Rig.make(backend: VoiceStubBackend(), startContact: { session in
+            runs.value += 1
+            if runs.value == 1 { try await session.startVoice { try await gate.next() } }
+            else { try await session.startVoice(credentials: VoiceFixtures.credentials()) }
+        })
+        rig.call.onError = { errors.value.append($0) }
+        try await rig.call.start()
+        let first = try #require(rig.call.callID)
+        #expect(await rig.sys.performStart(first)); await rig.sys.activateAudio()
+        #expect(await eventuallyOnMain { gate.isWaiting })
+        #expect(await rig.sys.performEnd(first))                      // the customer hangs up while it vends
+        #expect(await eventuallyOnMain { if case .ended = rig.call.state { true } else { false } })
+        try await rig.call.start()                                    // and calls again
+        _ = try await rig.systemStarts()
+        rig.meeting.started()
+        #expect(await eventuallyOnMain { rig.call.state == .connected })
+        gate.release(VoiceFixtures.credentials())                     // the abandoned start's credentials arrive late
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(errors.value.isEmpty, "\(errors.value)")
+        #expect(rig.call.state == .connected)
+    }
+
     @Test("Without startContact the call starts through the backend, as before")
     func defaultStartUsesBackend() async throws {
         let backend = VoiceStubBackend()
@@ -440,4 +492,12 @@ struct VoiceCallStartContactTests {
         _ = try await rig.systemStarts()
         #expect(await backend.voiceStarts == 1)
     }
+}
+
+@MainActor
+final class VoiceGate {
+    private var waiter: CheckedContinuation<VoiceContactCredentials, Error>?
+    func next() async throws -> VoiceContactCredentials { try await withCheckedThrowingContinuation { waiter = $0 } }
+    var isWaiting: Bool { waiter != nil }
+    func release(_ value: VoiceContactCredentials) { waiter?.resume(returning: value); waiter = nil }
 }

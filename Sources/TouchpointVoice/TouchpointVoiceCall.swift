@@ -93,6 +93,8 @@ public final class TouchpointVoiceCall {
     private var mutedBeforeInterruption = false
     private var activeCall: UUID?
     private var lastEndReason: EndReason?
+    /// The pump has reported this start's failure, so the start's own catch does not again.
+    private var failureReported = false
     private let displayName: String
     private let allowsScreenShare: Bool
     @ObservationIgnored private let startContact: (@MainActor (TouchpointSession) async throws -> Void)?
@@ -114,9 +116,9 @@ public final class TouchpointVoiceCall {
     ///     `startVoice(credentials:)`. It runs where the default start does,
     ///     once CallKit has activated the audio session, and again on every later ``start()``, so
     ///     Retry and restart each start a fresh contact: fetch new credentials inside it rather than
-    ///     capturing one set. A thrown error fails the call as a vend failure does, and an error
-    ///     that is not a `TouchpointError` arrives as `credentialVendingFailed`. Returning without a
-    ///     voice contact on the session fails the call too. `allowsScreenShare`
+    ///     capturing one set. A thrown error fails the call ("Call failed", with Retry), and one
+    ///     that is not a `TouchpointError` arrives as `credentialVendingFailed`. Returning without
+    ///     having started a voice contact on the session fails the call too. `allowsScreenShare`
     ///     is then yours to pass to `StartWebRTCContact`. Default `nil`: the session starts the
     ///     contact through your backend's ``TouchpointBackend/startVoiceContact(_:)``.
     public convenience init(session: TouchpointSession, transport: VoiceTransport, displayName: String,
@@ -329,10 +331,12 @@ public final class TouchpointVoiceCall {
     private func startMedia() {
         guard let call = activeCall else { return }
         eventPump?.cancel()
-        let events = session.events
+        failureReported = false
+        // Live events only: the call subscribes before its own start, so a replay could only be the
+        // previous contact's, a failed start's `.failed` included. Nothing counts until this
+        // contact's own `.connecting` has gone by either.
+        let events = session.liveEvents
         let pump = Task { @MainActor [weak self] in
-            // A new subscriber is caught up with the previous contact's replay (its `.contactEnded`
-            // included). Nothing counts until this contact's own `.connecting` has gone by.
             var thisContact = false
             for await event in events {
                 guard let self, self.activeCall == call else { return }
@@ -343,7 +347,9 @@ public final class TouchpointVoiceCall {
                     self.lastEndReason = reason
                     self.manager.transportDidEnd(call: call, reason)
                     return
-                case .failed(let error) where thisContact: self.onError?(error)
+                case .failed(let error) where thisContact:
+                    self.failureReported = true
+                    self.onError?(error)
                 default: break
                 }
             }
@@ -353,11 +359,15 @@ public final class TouchpointVoiceCall {
             guard let self else { return }
             do {
                 if let startContact = self.startContact {
+                    let previousContact = self.session.contactID
                     try await startContact(self.session)
-                    // Returning without a voice contact on this session would leave CallKit's call
-                    // connecting with nothing behind it. A contact that has already ended was
-                    // reported by the pump.
-                    guard self.lastEndReason != nil || (self.session.isActive && self.session.modality == .voice) else {
+                    // Returning without having started a voice contact on this session would leave
+                    // CallKit's call connecting with nothing behind it. A start still running in a
+                    // task of the host's is ended, so nothing connects behind the failed call.
+                    let started = self.session.modality == .voice && self.session.contactID != nil
+                        && self.session.contactID != previousContact
+                    guard self.lastEndReason != nil || started else {
+                        if self.session.isActive { await self.session.end() }
                         throw TouchpointError.invalidConfiguration("startContact returned without starting a voice contact on the call's session")
                     }
                 } else {
@@ -367,15 +377,17 @@ public final class TouchpointVoiceCall {
                 // The session's own errors are `TouchpointError`s; anything else came from the host's
                 // `startContact` and fails the call as a vend failure, as the session maps its closures.
                 let mapped = CredentialBroker.map(error)
-                if self.lastEndReason == nil { self.onError?(mapped) }   // the pump already reported a transport failure
+                // A start the customer abandoned (they hung up, perhaps already calling again) is
+                // not this call's to report, and one the pump already reported is not reported twice.
+                guard self.activeCall == call, self.lastEndReason == nil else { return }
+                if !self.failureReported { self.onError?(mapped) }
                 // Two failure shapes. A transport connect failure happens once the contact exists, so
                 // the session emits `.contactEnded` and the pump ends the call. A credential-vending
                 // failure (the backend's, or the host's `startContact`) happens before it does: the
                 // session goes back to `.idle` with no `.contactEnded`, and without this CallKit
                 // would keep a phantom call ringing and the audio observers would stay installed.
-                // This runs before the pump sees the session's `.failed`, and ending the call here
-                // clears `activeCall`, so the error is reported once.
-                guard self.activeCall == call, self.lastEndReason == nil else { return }
+                // Normally this runs before the pump sees the session's `.failed`, and ending the
+                // call here clears `activeCall`; if the pump got there first, it has reported it.
                 // Both are failures the customer should hear as such ("Call failed", not "Call ended").
                 if case .credentialVendingFailed = mapped { self.lastEndReason = .credentialVendingFailed }
                 else { self.lastEndReason = .connectionLost }
