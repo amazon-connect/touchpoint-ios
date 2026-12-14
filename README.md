@@ -458,7 +458,8 @@ Once the contact exists, bind a client to it and attach the declarations at the 
 let client = LiveSyncClient(
     configuration: LiveSyncConfiguration(region: "us-west-2", conversationId: contactID,
                                          channel: try LiveSyncChannel(locale: .current)),
-    credentials: broker, session: chatOrVoiceSession)
+    credentials: broker, session: chatOrVoiceSession,
+    sessionKeyStore: keychain)          // keeps the conversation's session key across a relaunch
 let aggregator = TouchpointActionAggregator(client: client)
 let consent = LiveSyncConsentController(
     client: client, store: ConsentStore(keychain: keychain, deploymentID: "support-assistant"),
@@ -498,7 +499,15 @@ How it behaves:
   no teardown when the contact ends.
 - **Keep each screen's context small.** Live Sync accepts up to 8 KB of context per update, so
   declare only the actions the screen needs, with short descriptions and schemas.
-- **One client per contact.** If your view tree outlives contacts, use
+- **The session key.** The service issues the conversation a session key on the first connection,
+  and the SDK presents it on every request and reconnect. Pass `sessionKeyStore:` (the keychain
+  the rest of the SDK uses) so a relaunch reads it back: the service issues only a few per
+  conversation. If your app posts Live Sync Script steps itself, add `client.sessionKey` as the
+  `nlx-session-key` header, or the service may refuse them. The
+  [security guide](docs/SECURITY-GUIDE.md#the-session-key) has the details.
+- **One client per contact.** The SDK runs one client per contact at a time: connecting a client
+  stops any other for the same contact, which reports `.invalidConfiguration`. If your view tree
+  outlives contacts, use
   `TouchpointActionAggregator(confirmations:post:)`. Forward `confirmations` to the current
   client's `confirmationRequirements`, or gated actions run unconfirmed. Pass `report:` too, or
   failed posts and unrouted invocations go unreported. Set each client's `onAction` to the
@@ -526,7 +535,8 @@ How it behaves:
 **When the assistant talks but the app doesn't move**, check in this order: the contact id the
 client is bound to; whether the action is in the advertised set on the current screen (a scope
 applied inside the action, or a screen that declares nothing); then `LiveSyncClient.onError`
-(including `.contactMayBeStale`) and `diagnostics` (`rejectedInvocations`,
+(including `.contactMayBeStale`, and a 403, which can mean the API key, the session key or a
+conversation the service doesn't know yet) and `diagnostics` (`rejectedInvocations`,
 `suppressedInvocations`). In debug builds, `TouchpointLiveSyncOverlay(aggregator:client:)` shows
 the connection and dispatch state, the advertised and pending actions, scopes and unrouted
 invocations.
