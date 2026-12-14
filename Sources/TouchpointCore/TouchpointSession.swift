@@ -99,8 +99,9 @@ public final class TouchpointSession {
     ///
     /// - **Live** (``IncomingMessages/Origin/live``): one call per inbound message as it arrives.
     /// - **Catch-up** (``IncomingMessages/Origin/catchUp``): the inbound messages missed while the
-    ///   connection was down, reported once the transcript is reconciled after a reconnect or a
-    ///   ``resume(contactID:)`` — normally in one call. Nothing when nothing was missed.
+    ///   connection was down, reported once the transcript is reconciled after a reconnect, a
+    ///   ``resume(contactID:)`` or a chat started on credentials you supplied — normally in one
+    ///   call. Nothing when nothing was missed.
     ///
     /// Each message is reported **at most once**, and normally exactly once — but not always the
     /// same way: one that reaches the live connection before reconciliation stores it comes as
@@ -168,8 +169,10 @@ public final class TouchpointSession {
     /// and forgotten when the contact ends, or if the start fails or is cancelled first.
     ///
     /// The contact may already be under way. So, as on ``resume(contactID:)``, Live Sync dispatch
-    /// stays suspended once connected until the transcript has been read, and stays suspended if a
-    /// human agent is on the contact.
+    /// is suspended from the start, the whole transcript is read once connected, and dispatch
+    /// resumes only if that history is complete and no human agent is on the contact. If the
+    /// transcript cannot be read, dispatch stays suspended. Messages sent meanwhile go out after
+    /// the read. Bind your Live Sync client after this returns.
     ///
     /// Credentials belong to one contact. Once it has ended they cannot start another, so a
     /// restart needs fresh ones: pass new credentials, or use ``startChat(_:)``. Credentials whose
@@ -370,15 +373,19 @@ public final class TouchpointSession {
         dispatch = rejoinable ? .suspended : .enabled
         dispatchReason = rejoinable ? .resumedUnreconciled : nil
         needsReconciliation = rejoinable
+        // Nothing in this contact's outbox has been sent from here, so an outbound message in its
+        // history is never one of ours whose acknowledgement was lost.
+        outboxNeverSent = rejoinable
+        if rejoinable { emit(.liveSyncDispatchChanged(.suspended, reason: .resumedUnreconciled)) }
         startPump(transport)
         // From here the contact exists, so an `end()` must tear it down like any other rather
         // than cancel a start that has nothing left to cancel.
         isStarting = false
         let contact = contactGeneration
         if rejoinable {
-            await setDispatch(.suspended, reason: .resumedUnreconciled)
+            await liveSync?.suspendDispatch(reason: .resumedUnreconciled)
             guard contact == contactGeneration else {
-                throw TouchpointError.invalidConfiguration("the contact ended while the transport was connecting")
+                throw TouchpointError.invalidConfiguration("the contact ended before the transport connected")
             }
         }
         do {
@@ -696,6 +703,7 @@ public final class TouchpointSession {
         repeat {
             flushRequested = false
             guard live, let contactID, let transport else { return }
+            outboxNeverSent = false     // from here a server echo may be one of these sends
             let pending: [StoredMessage]
             do {
                 // One read for both lists. Two separate reads let a message appended between them
@@ -886,8 +894,11 @@ public final class TouchpointSession {
     private var reconnectTask: Task<Void, Never>?
     private var attempt = 0
     private var reconnectStarted: ContinuousClock.Instant?
-    /// Set by `resume()` and `.disconnected`; consumed on the next `.connected` to pull the server transcript.
+    /// Set by `resume()`, `.disconnected` and a start on supplied chat credentials; consumed on the
+    /// next `.connected` to pull the server transcript.
     private var needsReconciliation = false
+    /// The contact's outbox has not been flushed yet on a start that reads the transcript first.
+    private var outboxNeverSent = false
     private var reconcileAttempt = 0
     private var reconcileRetry: Task<Void, Never>?
     private var flushTask: Task<Void, Never>?
@@ -1288,7 +1299,7 @@ public final class TouchpointSession {
     /// an **inbound** one — what ``onIncomingMessages`` reports — and `nil` otherwise.
     @discardableResult
     private func appendAndEmit(contactID: String, _ message: StoredMessage) async throws -> Message? {
-        switch try await store.append(contactID: contactID, message: message) {
+        switch try await store.append(contactID: contactID, message: message, adoptingEcho: !outboxNeverSent) {
         case .appended:
             let new = Message(message)
             emit(.messageReceived(new))
@@ -1404,6 +1415,7 @@ public final class TouchpointSession {
         transport = nil
         credentials = nil
         needsReconciliation = false
+        outboxNeverSent = false
         state = .ended(reason)
         emit(.contactEnded(reason: reason))
         // Keep only the terminal events: a surface opening after the end should see that it ended,

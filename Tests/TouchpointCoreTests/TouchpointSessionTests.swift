@@ -1875,14 +1875,48 @@ struct ConnectingDuringVendTests {
 
     @Test("Supplied chat credentials start with Live Sync dispatch suspended until the transcript shows no human agent")
     func suppliedChatReconcilesBeforeDispatch() async throws {
-        let t = StubTransport()
+        let t = StubTransport(); await t.setFetchDelay(.milliseconds(200))
         let (session, _, _, pump) = try await makeRig(transport: t)
         defer { pump.cancel() }
+        let liveSync = RecordingLiveSync()
+        session.register(liveSync: liveSync)
         try await session.startChat(credentials: Self.chat)
         #expect(session.dispatchState == .suspended, "suspended before the transcript is read")
-        #expect(await eventually { session.state == .connected })
+        #expect(liveSync.calls == ["suspend:\(DispatchChangeReason.resumedUnreconciled)"], "Live Sync is told before anything connects")
         #expect(await eventually { session.dispatchState == .enabled })
         #expect(await t.fetchCalls.count >= 1, "the transcript was read")
+        #expect(liveSync.calls.last == "resume")
+    }
+
+    @Test("A message sent while a supplied chat connects goes out even when its words match an earlier message in the history")
+    func suppliedChatDoesNotAdoptEarlierWords() async throws {
+        let t = StubTransport(); await t.setAutoAck(true)
+        let earlier = StoredMessage(clientMessageID: UUID(), serverMessageID: "old-1", body: "yes", direction: .outbound,
+                                    participantRole: .customer, sequence: 1, deliveryState: .sent)
+        await t.setTranscriptPage(TranscriptPage(messages: [earlier], participantEvents: [], nextToken: nil))
+        let (session, _, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        let mine = try await session.send("yes")
+        gate.release(Self.chat)
+        try await starting.value
+        #expect(await eventually { await t.sent.contains { $0.clientMessageID == mine } }, "the new 'yes' was sent, not taken for the old one")
+    }
+
+    @Test("Supplied voice credentials are a new call: dispatch stays enabled and no transcript is read")
+    func suppliedVoiceDoesNotReconcile() async throws {
+        let t = StubTransport()
+        let (session, _, _, pump) = try await makeRig(.voice, transport: t)
+        defer { pump.cancel() }
+        let voice = VoiceContactCredentials(contactID: "host-v", participantID: "p", participantToken: "t",
+                                            meetingJSON: Data("{}".utf8), attendeeJSON: Data("{}".utf8), expiresAt: nil)
+        try await session.startVoice(credentials: voice)
+        #expect(await eventually { session.state == .connected })
+        #expect(session.dispatchState == .enabled)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(await t.fetchCalls.isEmpty)
     }
 
     @Test("Supplied chat credentials for a contact a human agent is already on keep Live Sync dispatch suspended")

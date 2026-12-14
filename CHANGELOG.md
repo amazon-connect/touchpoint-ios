@@ -22,8 +22,9 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   start a contact your app has already started, the counterpart of web's `details` and
   `voiceDetails` given as a value. Your backend is not called for that start; chat credentials
   are persisted for `resume(contactID:)` and forgotten at the end, as on the request path. A chat
-  started this way reads its transcript once connected, as a resume does, and Live Sync dispatch
-  stays suspended until then, and while a human agent is on the contact.
+  started this way may already be under way, so, as on a resume, Live Sync dispatch is suspended
+  until its transcript has been read once connected, and stays suspended if a human agent is on
+  the contact or the transcript cannot be read.
 - `TouchpointVoice`: `TouchpointVoiceCall(…, startContact:)` lets your app start the call's
   contact itself, for example with `startVoice(credentials:)`. It runs inside the CallKit start
   and again on every `start()`, so Retry starts a fresh contact. Without it, nothing changes.

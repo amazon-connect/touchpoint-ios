@@ -226,13 +226,17 @@ public actor ConversationStore {
         public var isNew: Bool { self == .appended }
     }
 
+    /// - Parameter adoptingEcho: whether an outbound message from the server may be matched to an
+    ///   unacknowledged row of ours by its body (a send whose acknowledgement was lost). `false`
+    ///   when nothing in the outbox has been sent yet, so a match could only be an earlier message
+    ///   with the same words.
     @discardableResult
-    public func append(contactID: String, message: StoredMessage) throws -> AppendOutcome {
+    public func append(contactID: String, message: StoredMessage, adoptingEcho: Bool = true) throws -> AppendOutcome {
         let ctx = ModelContext(container)
         guard let c = try fetchConversation(contactID, ctx) else { throw TouchpointError.contactNotFound }
         if let sid = message.serverMessageID {
             if try fetchMessage(contactID: contactID, serverMessageID: sid, ctx) != nil { return .duplicate }
-            if message.direction == .outbound, let echo = try unacknowledgedEcho(in: c, body: message.body) {
+            if adoptingEcho, message.direction == .outbound, let echo = try unacknowledgedEcho(in: c, body: message.body) {
                 echo.serverMessageID = sid
                 echo.sequence = message.sequence
                 echo.deliveryState = DeliveryState.sent.rawValue

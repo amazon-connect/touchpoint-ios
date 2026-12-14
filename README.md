@@ -528,7 +528,8 @@ How it behaves:
   customer asks for, by voice or text, through the actions the current screen declares. Consent is
   not a gate on those actions; keep the socket closed until the grant if none may run before it.
 - **Agent present, assistant paused.** While a human agent or supervisor is on the contact, and
-  after a reconnect until the transcript is reconciled, invocations are dropped, not queued. When
+  after a reconnect, a resume or a chat started on credentials you supplied until the transcript
+  is reconciled, invocations are dropped, not queued. When
   the last person leaves, the assistant can act again, so handing back to it needs no code.
 - **Payloads are checked on the device** against the schema you declared. The SDK supports a
   strict subset of JSON Schema and fails closed on anything else; the
