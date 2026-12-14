@@ -288,6 +288,7 @@ public final class TouchpointSession {
         startGeneration &+= 1
         let generation = startGeneration
         isStarting = true
+        startingModality = modality
         // Only the current start may clear the claim: an `end()` that cancelled this one has
         // already released it, and a newer start may hold it by the time this one returns.
         defer { if generation == startGeneration { isStarting = false } }
@@ -341,6 +342,7 @@ public final class TouchpointSession {
             // marked in the store too, so a reload does not show them as still sending.
             for clientID in recorded { _ = try? await store.updateDeliveryState(clientMessageID: clientID, to: .failed) }
             failDeliveries(recorded)
+            neverSent.subtract(recorded)
             // No contact was joined, so credentials this start kept for `resume(contactID:)` go too,
             // unless a newer start has since kept its own for the same contact.
             if let vendedID, credentialsKeptBy[vendedID] == generation {
@@ -494,7 +496,7 @@ public final class TouchpointSession {
     /// the client id — the idempotency key. Offline, the message simply waits; the next
     /// `.connected` flushes it. At-least-once with client-side deduplication.
     ///
-    /// Also accepted while a start is still resolving its credentials, as web's `sendChatMessage`
+    /// Also accepted while a chat start is still resolving its credentials, as web's `sendChatMessage`
     /// waits for the connection: the echo shows at once, and the message joins the new contact's
     /// outbox ahead of anything sent later. If the start fails or ``end()`` cancels it, the message
     /// becomes `failed`. Until the contact exists it is held in memory only, so it is lost if the
@@ -631,9 +633,9 @@ public final class TouchpointSession {
     /// `connectionReady`, so a message sent while "Connecting…" is the customer's message all the same.
     private var canQueue: Bool { (contactID != nil && transport != nil) || isVending }
 
-    /// The start is waiting for its credentials or recording its contact: `.connecting`, no
+    /// A chat start is waiting for its credentials or recording its contact: `.connecting`, no
     /// `contactID` yet, and not cancelled by `end()` (which puts the session back to `.idle`).
-    private var isVending: Bool { isStarting && contactID == nil && state == .connecting }
+    private var isVending: Bool { isStarting && startingModality == .chat && contactID == nil && state == .connecting }
 
     /// Into the outbox of the live contact, or — while the contact's credentials are still
     /// resolving — held in memory with its optimistic echo shown, then written to that outbox once
@@ -939,6 +941,8 @@ public final class TouchpointSession {
     /// Bumped by every `start` and by an `end()` that arrives during one's vend (see `start`).
     private var startGeneration: UInt = 0
     private var isStarting = false
+    /// What the start in flight is starting: only a chat holds messages sent while it connects.
+    private var startingModality: Modality?
     /// Which start kept each contact's chat credentials while it had not yet joined, so a start
     /// that fails forgets only what it kept, not what a newer start kept for the same contact.
     private var credentialsKeptBy: [String: UInt] = [:]

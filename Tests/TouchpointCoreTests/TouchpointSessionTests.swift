@@ -1981,6 +1981,20 @@ struct ConnectingDuringVendTests {
         #expect(session.dispatchState == .enabled)
     }
 
+    @Test("A chat message sent while a voice contact connects is refused, as before")
+    func sendDuringVoiceStartIsRefused() async throws {
+        let t = StubTransport()
+        let (session, _, _, pump) = try await makeRig(.voice, transport: t)
+        defer { pump.cancel() }
+        let gate = CredentialGate<VoiceContactCredentials>()
+        let starting = Task { try await session.startVoice { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        await #expect(throws: TouchpointError.self) { try await session.send("hello") }
+        gate.release(VoiceContactCredentials(contactID: "host-v2", participantID: "p", participantToken: "t",
+                                             meetingJSON: Data("{}".utf8), attendeeJSON: Data("{}".utf8), expiresAt: nil))
+        try await starting.value
+    }
+
     @Test("Supplied voice credentials are a new call: dispatch stays enabled and no transcript is read")
     func suppliedVoiceDoesNotReconcile() async throws {
         let t = StubTransport()
