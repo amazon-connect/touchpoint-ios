@@ -43,10 +43,13 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   or reconnect ticket refreshes it once. A refused handshake refreshes it once and retries at once,
   then backs off, refreshing again on every fifth refusal until a socket opens. A 401 on the
   handshake or a context post still refreshes every time.
-- `TouchpointCore`: every start is `.connecting` from the call, while its credentials resolve,
-  not only once they have arrived; `contactID` is `nil` until they do. A start whose credentials
-  fail returns to `.idle` and emits `failed` before it throws; an `end()` in that window returns
-  to `.idle` at once.
+- `TouchpointCore`: every start is `.connecting`, and `isActive`, from the call, while its
+  credentials resolve, not only once they have arrived; `contactID` is `nil` until they do. A
+  start whose credentials fail returns to `.idle` and emits `failed` before it throws, and a
+  subscriber that attaches later still hears that `failed`. An `end()` in that window returns to
+  `.idle` at once, and the session can start again straight away; the abandoned start's
+  credentials are discarded when they arrive. Cancelling the task that called a start is not
+  reported as a failure.
 - `TouchpointCore`: a message sent in that window (text, choice, slot or view response) is
   accepted, as web queues it, rather than refused for having no contact: its echo shows at once,
   and it goes out through the outbox once connected, or becomes `failed` if the start fails or is

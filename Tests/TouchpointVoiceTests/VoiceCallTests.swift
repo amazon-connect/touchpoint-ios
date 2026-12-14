@@ -405,6 +405,33 @@ struct VoiceCallStartContactTests {
         #expect(await eventuallyOnMain { rig.call.state == .connected })
     }
 
+    @Test("A startContact that returns without starting a voice contact fails the call rather than leaving it connecting")
+    func startContactThatStartsNothing() async throws {
+        let errors = Capture<[TouchpointError]>([])
+        let rig = try await Rig.make(backend: VoiceStubBackend(), startContact: { _ in })
+        rig.call.onError = { errors.value.append($0) }
+        try await rig.call.start()
+        let id = try #require(rig.call.callID)
+        #expect(await rig.sys.performStart(id)); await rig.sys.activateAudio()
+        #expect(await eventuallyOnMain { if case .ended = rig.call.state { true } else { false } }, "state: \(rig.call.state)")
+        #expect(rig.sys.reported.last == .ended(id, .failed), "CallKit is told the call failed")
+        #expect(errors.value.count == 1)
+        #expect(rig.meeting.started.isEmpty)
+    }
+
+    @Test("An error from startContact that is not a TouchpointError fails the call as a vend failure, reported once")
+    func startContactForeignError() async throws {
+        let errors = Capture<[TouchpointError]>([])
+        let rig = try await Rig.make(backend: VoiceStubBackend(), startContact: { _ in throw URLError(.timedOut) })
+        rig.call.onError = { errors.value.append($0) }
+        try await rig.call.start()
+        let id = try #require(rig.call.callID)
+        #expect(await rig.sys.performStart(id)); await rig.sys.activateAudio()
+        #expect(await eventuallyOnMain { rig.call.state == .ended(.credentialVendingFailed) }, "state: \(rig.call.state)")
+        #expect(errors.value.count == 1)
+        if case .credentialVendingFailed(let u)? = errors.value.first { #expect(u.hasSuffix("(-1001)")) } else { Issue.record("error: \(errors.value)") }
+    }
+
     @Test("Without startContact the call starts through the backend, as before")
     func defaultStartUsesBackend() async throws {
         let backend = VoiceStubBackend()

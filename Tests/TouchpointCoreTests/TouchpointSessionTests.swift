@@ -1744,6 +1744,11 @@ struct ConnectingDuringVendTests {
         #expect(await eventually { await collector.states() == [.connecting, .idle] })
         let failed = await failures(collector)
         #expect(failed.count == 1 && failed.allSatisfy(isOffline))
+        // The transcript's "Failed to connect" row needs the failure while still connecting.
+        let events = await collector.events
+        let failedAt = events.firstIndex { if case .failed = $0 { true } else { false } }
+        let idleAt = events.firstIndex { if case .stateChanged(.idle) = $0 { true } else { false } }
+        #expect(failedAt != nil && idleAt != nil && failedAt! < idleAt!, "failed before idle")
     }
 
     @Test("A backend that fails the vend returns the session to idle with a failed event, not an ended contact")
@@ -1776,25 +1781,141 @@ struct ConnectingDuringVendTests {
         #expect(await eventually { await failures(collector).count == 1 })
     }
 
-    @Test("end() while the closure runs wins at once: idle, no failure reported, the late result is discarded, and a new start works")
+    @Test("end() while the closure runs wins at once: idle, no failure reported, free for a new start, and the late result is discarded and not kept")
     func endDuringClosure() async throws {
         let t = StubTransport()
-        let (session, _, collector, pump) = try await makeRig(transport: t)
+        let (session, broker, collector, pump) = try await makeRig(transport: t)
         defer { pump.cancel() }
         let gate = CredentialGate<ChatContactCredentials>()
         let starting = Task { try await session.startChat { try await gate.next() } }
         #expect(await eventually { gate.isWaiting })
         await session.end()
         #expect(session.state == .idle, "idle now, not when the closure returns")
-        await #expect(throws: TouchpointError.self) { try await session.startChat(credentials: Self.chat) }   // still starting
+        // A restart does not wait for the abandoned closure, which may never return.
+        let next = ChatContactCredentials(contactID: "host-chat-next", participantID: "p", participantToken: "tok2", expiresAt: nil)
+        try await session.startChat(credentials: next)
+        #expect(await eventually { session.state == .connected })
         gate.release(Self.chat)
         await #expect(throws: TouchpointError.self) { try await starting.value }
-        #expect(await t.connectCalls == 0)
-        #expect(session.state == .idle && session.contactID == nil)
+        #expect(session.state == .connected && session.contactID == next.contactID, "the late result does not disturb the new contact")
+        #expect(await t.connectCalls == 1)
+        #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == nil, "the abandoned contact's token is not kept")
+        #expect(await broker.storedChatCredentials(contactID: next.contactID) == next)
         try? await Task.sleep(for: .milliseconds(30))
         #expect(await failures(collector).isEmpty, "the customer's end is not a failure")
+    }
+
+    @Test("A late result naming the contact a newer start joined leaves that contact's credentials alone")
+    func lateResultForTheSameContact() async throws {
+        let t = StubTransport()
+        let (session, broker, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        await session.end()
         try await session.startChat(credentials: Self.chat)
         #expect(await eventually { session.state == .connected })
+        gate.release(Self.chat)
+        await #expect(throws: TouchpointError.self) { try await starting.value }
+        #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == Self.chat)
+    }
+
+    @Test("A stored contact can be resumed after end() cancelled a start, and ending it then tears it down")
+    func resumeAfterCancelledStart() async throws {
+        let keychain = InMemoryKeychainStore()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tp-vendwin-\(UUID().uuidString)")
+        let first = try await ConversationStore(containerURL: dir, keychain: keychain)
+        let earlier = TouchpointSession(broker: CredentialBroker(backend: ScriptedBackend(), keychain: keychain), store: first, transports: [.chat: StubTransport()])
+        try await earlier.startChat(credentials: Self.chat)
+        #expect(await eventually { earlier.state == .connected })
+        // A relaunch: a new session over the same store and keychain.
+        let t = StubTransport()
+        let store = try await ConversationStore(containerURL: dir, keychain: keychain)
+        let session = TouchpointSession(broker: CredentialBroker(backend: ScriptedBackend(), keychain: keychain), store: store, transports: [.chat: t])
+        let gate = CredentialGate<ChatContactCredentials>()
+        let starting = Task { try await session.startChat { try await gate.next() } }
+        #expect(await eventually { gate.isWaiting })
+        await #expect(throws: TouchpointError.self) { try await session.resume(contactID: Self.chat.contactID) }   // a start is under way
+        await session.end()
+        try await session.resume(contactID: Self.chat.contactID)
+        #expect(await eventually { session.state == .connected })
+        await session.end()
+        #expect(session.state == .ended(.customerEnded))
+        #expect(await eventually { await t.disconnectCalls == 1 })
+        gate.release(ChatContactCredentials(contactID: "host-chat-late", participantID: "p", participantToken: "t", expiresAt: nil))
+        await #expect(throws: TouchpointError.self) { try await starting.value }
+        #expect(session.state == .ended(.customerEnded))
+    }
+
+    @Test("A subscriber that attaches after a start failed still hears the failure, before the idle")
+    func lateSubscriberHearsTheFailedStart() async throws {
+        let t = StubTransport()
+        let (session, _, _, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let expired = ChatContactCredentials(contactID: "host-c-old", participantID: "p", participantToken: "t", expiresAt: Date().addingTimeInterval(-5))
+        await #expect(throws: TouchpointError.self) { try await session.startChat(credentials: expired) }
+        let late = EventCollector(); let stream = session.events
+        let p = Task { for await e in stream { await late.add(e) } }
+        defer { p.cancel() }
+        #expect(await eventually { await late.states() == [.connecting, .idle] })
+        let events = await late.events
+        let failedAt = events.firstIndex { if case .failed = $0 { true } else { false } }
+        let idleAt = events.firstIndex { if case .stateChanged(.idle) = $0 { true } else { false } }
+        #expect(failedAt != nil && idleAt != nil && failedAt! < idleAt!)
+        // The next start clears it.
+        try await session.startChat(credentials: Self.chat)
+        let later = EventCollector(); let s2 = session.events
+        let p2 = Task { for await e in s2 { await later.add(e) } }
+        defer { p2.cancel() }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(!(await later.events).contains { if case .failed = $0 { true } else { false } })
+    }
+
+    @Test("Cancelling the calling task while the closure runs returns to idle without reporting a failure")
+    func cancelledCallerIsNotAFailure() async throws {
+        let t = StubTransport()
+        let (session, broker, collector, pump) = try await makeRig(transport: t)
+        defer { pump.cancel() }
+        let starting = Task { try await session.startChat { try await Task.sleep(for: .seconds(10)); return Self.chat } }
+        #expect(await eventually { session.state == .connecting })
+        starting.cancel()
+        await #expect(throws: (any Error).self) { try await starting.value }
+        #expect(session.state == .idle)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(await failures(collector).isEmpty)
+        #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == nil)
+        try await session.startChat(credentials: Self.chat)   // and the session is free
+        #expect(await eventually { session.state == .connected })
+    }
+
+    @Test("end() landing while the held messages are being recorded neither traps nor leaves any of them sending")
+    func endDuringHeldMessageDrain() async throws {
+        var ended = 0
+        for yields in stride(from: 0, to: 240, by: 3) {
+            let t = StubTransport()
+            let (session, broker, collector, pump) = try await makeRig(transport: t)
+            let gate = CredentialGate<ChatContactCredentials>()
+            let starting = Task { try await session.startChat { try await gate.next() } }
+            #expect(await eventually { gate.isWaiting })
+            var sent: [UUID] = []
+            for i in 0..<80 { sent.append(try await session.send("m\(i)")) }
+            gate.release(Self.chat)
+            for _ in 0..<yields { await Task.yield() }
+            let inWindow = session.state == .connecting && session.contactID == nil
+            await session.end()
+            let started = (try? await starting.value) != nil
+            if inWindow, !started {
+                ended += 1
+                #expect(await eventually { Set(await failedDeliveries(collector)) == Set(sent) }, "every held message fails, once")
+                #expect(await failedDeliveries(collector).count == sent.count)
+                let rows = (try? await session.transcript(contactID: Self.chat.contactID)) ?? []
+                #expect(!rows.contains { $0.deliveryState == .sending }, "no recorded row left sending")
+                #expect(await broker.storedChatCredentials(contactID: Self.chat.contactID) == nil)
+            }
+            pump.cancel()
+        }
+        #expect(ended > 0, "the end never landed inside the window")
     }
 
     private func failedDeliveries(_ c: EventCollector) async -> [UUID] {

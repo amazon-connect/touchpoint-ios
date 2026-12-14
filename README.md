@@ -436,7 +436,7 @@ TouchpointVoiceMiniRail(call: call)
   the audio session, where `startVoiceContact` would, and again on every `start()`, so Retry gets
   a fresh contact. Inside it, start the session with a request, a value or a closure, as for
   chat; the call shows its connecting state while that resolves, and "Call failed" with Retry if
-  it throws. Fetch new credentials each time:
+  it throws or returns without starting the session. Fetch new credentials each time:
 
   ```swift
   let call = TouchpointVoiceCall(session: voiceSession, transport: voice, displayName: "Example Bank",

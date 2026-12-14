@@ -114,8 +114,9 @@ public final class TouchpointVoiceCall {
     ///     `startVoice(credentials:)`. It runs where the default start does,
     ///     once CallKit has activated the audio session, and again on every later ``start()``, so
     ///     Retry and restart each start a fresh contact: fetch new credentials inside it rather than
-    ///     capturing one set. A thrown error fails the call as a vend failure does; throw
-    ///     `TouchpointError.credentialVendingFailed` for your own fetch failing. `allowsScreenShare`
+    ///     capturing one set. A thrown error fails the call as a vend failure does, and an error
+    ///     that is not a `TouchpointError` arrives as `credentialVendingFailed`. Returning without a
+    ///     voice contact on the session fails the call too. `allowsScreenShare`
     ///     is then yours to pass to `StartWebRTCContact`. Default `nil`: the session starts the
     ///     contact through your backend's ``TouchpointBackend/startVoiceContact(_:)``.
     public convenience init(session: TouchpointSession, transport: VoiceTransport, displayName: String,
@@ -351,10 +352,21 @@ public final class TouchpointVoiceCall {
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                if let startContact = self.startContact { try await startContact(self.session) }
-                else { try await self.session.startVoice(VoiceContactRequest(displayName: self.displayName, screenShare: self.allowsScreenShare)) }
+                if let startContact = self.startContact {
+                    try await startContact(self.session)
+                    // Returning without a voice contact on this session would leave CallKit's call
+                    // connecting with nothing behind it. A contact that has already ended was
+                    // reported by the pump.
+                    guard self.lastEndReason != nil || (self.session.isActive && self.session.modality == .voice) else {
+                        throw TouchpointError.invalidConfiguration("startContact returned without starting a voice contact on the call's session")
+                    }
+                } else {
+                    try await self.session.startVoice(VoiceContactRequest(displayName: self.displayName, screenShare: self.allowsScreenShare))
+                }
             } catch {
-                let mapped = error as? TouchpointError ?? .transportFailure("\(type(of: error))")
+                // The session's own errors are `TouchpointError`s; anything else came from the host's
+                // `startContact` and fails the call as a vend failure, as the session maps its closures.
+                let mapped = CredentialBroker.map(error)
                 if self.lastEndReason == nil { self.onError?(mapped) }   // the pump already reported a transport failure
                 // Two failure shapes. A transport connect failure happens once the contact exists, so
                 // the session emits `.contactEnded` and the pump ends the call. A credential-vending
