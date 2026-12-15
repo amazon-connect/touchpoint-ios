@@ -8,7 +8,9 @@ import Foundation
 /// - Contact credentials (chat, voice) are **per contact** and are never cached for *starting*:
 ///   each `start` mints a new contact. Chat credentials are **persisted under their contact id**
 ///   so `resume(contactID:)` can reconnect after process death; they are forgotten when the
-///   contact ends (a dead token has no business staying in the Keychain).
+///   contact ends (a dead token has no business staying in the Keychain). Credentials the host
+///   supplies for a contact it started itself are adopted through the same path, so they are
+///   persisted and forgotten exactly like vended ones.
 /// What Live Sync needs from a credential provider: a current key pair, and a way to say the one it
 /// was given no longer works. `CredentialBroker` is the production conformer; a test fake is the other.
 /// Declared in Core so `TouchpointLiveSync` depends on the seam, not the broker's full surface.
@@ -62,9 +64,29 @@ public actor CredentialBroker: LiveSyncCredentialSource {
     // MARK: Contact credentials — pass-through, error-mapped
 
     public func startChatContact(_ request: ChatContactRequest) async throws -> ChatContactCredentials {
-        let c = try await vend { try await backend.startChatContact(request) }
-        await persistChat(c)
-        return c
+        await adoptChatContact(try await vendChatContact(request))
+    }
+
+    /// The backend's credentials, not yet persisted: the session persists them once it knows the
+    /// start is still wanted.
+    func vendChatContact(_ request: ChatContactRequest) async throws -> ChatContactCredentials {
+        try await vend { try await backend.startChatContact(request) }
+    }
+
+    /// Takes on chat credentials for a contact, whether the backend just vended them or the host
+    /// started the contact itself: persisted under the contact id for `resume(contactID:)`. The
+    /// one place either start path records a chat contact, so the two cannot drift.
+    func adoptChatContact(_ credentials: ChatContactCredentials) async -> ChatContactCredentials {
+        await persistChat(credentials)
+        return credentials
+    }
+
+    /// Credentials the host supplied for a contact it started itself, refused if already expired.
+    /// Only this path is checked, against the broker's clock; a backend's reply is fresh by
+    /// construction. Chat credentials that pass are then adopted like vended ones.
+    func checkSupplied<C: ExpiringCredentials>(_ credentials: C) throws -> C {
+        try rejectIfExpired(credentials)
+        return credentials
     }
 
     /// The persisted chat credentials for a contact started on this device, if still held.
@@ -78,8 +100,18 @@ public actor CredentialBroker: LiveSyncCredentialSource {
         try? await keychain.delete(Self.contactKey(contactID))
     }
 
+    /// Voice credentials are not persisted: a dropped call cannot be rejoined, so there is nothing
+    /// to resume.
     public func startVoiceContact(_ request: VoiceContactRequest) async throws -> VoiceContactCredentials {
         try await vend { try await backend.startVoiceContact(request) }
+    }
+
+    /// An `expiresAt` that is not after now means the contact can no longer be joined. Thrown as a
+    /// vend failure, which is what it is to the caller, carrying no credential value.
+    private func rejectIfExpired(_ credentials: some ExpiringCredentials) throws {
+        if let expiresAt = credentials.expiresAt, expiresAt <= now() {
+            throw TouchpointError.credentialVendingFailed(underlying: "supplied credentials expired")
+        }
     }
 
     // MARK: Live Sync credentials — cached and coalesced
@@ -175,7 +207,9 @@ public actor CredentialBroker: LiveSyncCredentialSource {
         do { return try await body() } catch { throw Self.map(error) }
     }
 
-    private static func map(_ error: Error) -> TouchpointError {
+    /// Also applied by the session to errors from a host's credentials closure, and by a voice
+    /// call to errors from its `startContact`.
+    package static func map(_ error: Error) -> TouchpointError {
         if let e = error as? TouchpointError { return e }
         // Only the type and code are kept: an underlying description could carry a URL with a key in it.
         return .credentialVendingFailed(underlying: "\(type(of: error))(\((error as NSError).code))")

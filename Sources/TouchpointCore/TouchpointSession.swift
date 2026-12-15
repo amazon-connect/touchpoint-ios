@@ -14,6 +14,9 @@ public final class TouchpointSession {
     public private(set) var state: ContactState = .idle {
         didSet { if state != oldValue { emit(.stateChanged(state)) } }
     }
+    /// The contact this session holds. `nil` from the moment a start begins until its contact is
+    /// recorded, and after a start that failed; still set after the contact ends, so the ended
+    /// conversation stays addressable.
     public private(set) var contactID: String?
     public private(set) var modality: Modality?
 
@@ -23,7 +26,8 @@ public final class TouchpointSession {
     /// A subscriber that attaches mid-contact is **caught up**: the bounded replay of this contact's
     /// events, plus the current state, dispatch gate and participant set synthesised from live
     /// values. The replay is cleared when a contact ends, so a new contact never re-delivers an old
-    /// one's messages.
+    /// one's messages. A start whose credentials failed is replayed with its `failed` event until
+    /// the next start, so a surface that attaches afterwards can say it could not connect.
     ///
     /// **Each access registers a subscriber, so iterate it or cancel the task that does.** The
     /// registration happens when the stream is created, not when iteration starts — that is how
@@ -72,6 +76,18 @@ public final class TouchpointSession {
         }
     }
 
+    /// Events from now on, with no catch-up: for a subscriber that attaches before it starts a
+    /// contact itself (a voice call), to which the previous contact's replay would be stale news.
+    package var liveEvents: AsyncStream<ContactEvent> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(Self.subscriberBuffer)) { continuation in
+            let id = UUID()
+            subscribers[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { @MainActor in self?.subscribers[id] = nil }
+            }
+        }
+    }
+
     /// `true` once a `LiveSyncControl` has been registered. Lets a host (and diagnostics)
     /// tell "chat-only, gating is a no-op by design" from "Live Sync linked but never registered".
     public var isLiveSyncRegistered: Bool { liveSync != nil }
@@ -83,8 +99,9 @@ public final class TouchpointSession {
     ///
     /// - **Live** (``IncomingMessages/Origin/live``): one call per inbound message as it arrives.
     /// - **Catch-up** (``IncomingMessages/Origin/catchUp``): the inbound messages missed while the
-    ///   connection was down, reported once the transcript is reconciled after a reconnect or a
-    ///   ``resume(contactID:)`` — normally in one call. Nothing when nothing was missed.
+    ///   connection was down, reported once the transcript is reconciled after a reconnect, a
+    ///   ``resume(contactID:)`` or a chat started on credentials you supplied — normally in one
+    ///   call. Nothing when nothing was missed.
     ///
     /// Each message is reported **at most once**, and normally exactly once — but not always the
     /// same way: one that reaches the live connection before reconciliation stores it comes as
@@ -132,27 +149,138 @@ public final class TouchpointSession {
     /// reference must not silently lose the dispatch safety gate.
     public func register(liveSync: any LiveSyncControl) { self.liveSync = liveSync }
 
-    /// Start a chat contact. Throws if a contact is already active.
+    /// Start a chat contact through your backend's ``TouchpointBackend/startChatContact(_:)``.
+    /// Throws if a contact is already active.
+    ///
+    /// The session is ``ContactState/connecting`` while the backend answers. If it fails, no
+    /// contact exists: the session returns to ``ContactState/idle``, emits
+    /// ``ContactEvent/failed(_:)`` and rethrows.
     public func startChat(_ request: ChatContactRequest) async throws {
-        try await start(.chat) { try await self.broker.startChatContact(request) }
+        try await start(.chat) { try await self.broker.vendChatContact(request) }
     }
 
-    /// Start an outbound voice contact. Throws if a contact is already active.
+    /// Start a chat on a contact your app has already started: web's `ConnectChatConfig.details`
+    /// given as a value rather than as a function.
+    ///
+    /// The session joins the contact `credentials` describe and creates none, so your backend's
+    /// ``TouchpointBackend/startChatContact(_:)`` is not called. From there it is ``startChat(_:)``:
+    /// the same state transitions and the same errors (it throws if a contact is already active,
+    /// or no chat transport is registered). The credentials are kept for ``resume(contactID:)``
+    /// and forgotten when the contact ends, or if the start fails or is cancelled first.
+    ///
+    /// The contact may already be under way. So, as on ``resume(contactID:)``, Live Sync dispatch
+    /// is suspended from the start, the whole transcript is read once connected, and dispatch
+    /// resumes only if that history is complete and no human agent is on the contact. If the
+    /// transcript cannot be read, dispatch stays suspended. Messages sent meanwhile go out after
+    /// the read. Bind your Live Sync client after this returns.
+    ///
+    /// Credentials belong to one contact. Once it has ended they cannot start another, so a
+    /// restart needs fresh ones: pass new credentials, or use ``startChat(_:)``. Credentials whose
+    /// `expiresAt` has passed throw `credentialVendingFailed` before anything connects or is
+    /// recorded; the session returns to ``ContactState/idle`` and emits ``ContactEvent/failed(_:)``.
+    ///
+    /// - Parameter credentials: From your own `StartChatContact` call. `participantToken` may be
+    ///   `nil` when your backend makes every Participant Service call through a custom chat client,
+    ///   as on the request path.
+    public func startChat(credentials: ChatContactCredentials) async throws {
+        try await start(.chat, supplied: true) { try await self.broker.checkSupplied(credentials) }
+    }
+
+    /// Start a chat on a contact your app starts when the session asks: web's
+    /// `ConnectChatConfig.details` given as a function.
+    ///
+    /// The session is ``ContactState/connecting`` while `credentials` runs, so a chat panel says
+    /// "Connecting…" from the moment you call this. What it returns is then used exactly as
+    /// `startChat(credentials:)` uses a value: your backend's
+    /// ``TouchpointBackend/startChatContact(_:)`` is not called, expired credentials are refused,
+    /// and they are kept for ``resume(contactID:)``. If it throws, the session returns to
+    /// ``ContactState/idle``, emits ``ContactEvent/failed(_:)`` and rethrows; an error that is
+    /// not a `TouchpointError` arrives as `credentialVendingFailed`, carrying only its type and
+    /// code. An ``end()`` while it runs wins: the session is idle at once and free for a new start,
+    /// and the late result is discarded and not kept. Cancelling the calling task while it
+    /// runs returns the session to idle without a `failed` event: if you cancel a start to time it
+    /// out, tell the customer yourself.
+    ///
+    /// ```swift
+    /// try await session.startChat { try await myService.startChat() }
+    /// ```
+    public func startChat(credentials: @MainActor () async throws -> ChatContactCredentials) async throws {
+        try await start(.chat, supplied: true) {
+            let supplied: ChatContactCredentials
+            do { supplied = try await credentials() } catch { throw CredentialBroker.map(error) }
+            return try await self.broker.checkSupplied(supplied)
+        }
+    }
+
+    /// Start an outbound voice contact through your backend's
+    /// ``TouchpointBackend/startVoiceContact(_:)``. Throws if a contact is already active.
+    ///
+    /// The session is ``ContactState/connecting`` while the backend answers. If it fails, no
+    /// contact exists: the session returns to ``ContactState/idle``, emits
+    /// ``ContactEvent/failed(_:)`` and rethrows.
     public func startVoice(_ request: VoiceContactRequest) async throws {
         try await start(.voice) { try await self.broker.startVoiceContact(request) }
     }
 
-    private func start(_ modality: Modality, vend: () async throws -> any ExpiringCredentials) async throws {
-        // Guard on `isStarting` as well as `isActive`: the first start is not yet `.active`
-        // while it is still vending its backend contact, so a second start that checked only
-        // `isActive` would slip through and vend a second contact. Nothing is torn down here — the
-        // first start is untouched — so the caller simply learns a start is already under way.
+    /// Start a voice contact your app has already started: web's `voiceDetails` given as a value
+    /// rather than as a function.
+    ///
+    /// The session connects to the call `credentials` describe and creates none, so your backend's
+    /// ``TouchpointBackend/startVoiceContact(_:)`` is not called. From there it is
+    /// ``startVoice(_:)``: the same state transitions and the same errors (it throws if a contact
+    /// is already active, or no voice transport is registered). The call's capabilities, screen
+    /// share included, are whatever your own `StartWebRTCContact` call asked for.
+    ///
+    /// Credentials belong to one contact. A call cannot be rejoined once it has ended, so a restart
+    /// needs fresh ones: pass new credentials, or use ``startVoice(_:)``. Credentials whose
+    /// `expiresAt` has passed throw `credentialVendingFailed` before anything connects; the
+    /// session returns to ``ContactState/idle`` and emits ``ContactEvent/failed(_:)``.
+    ///
+    /// - Parameter credentials: From your own `StartWebRTCContact` call; see
+    ///   ``VoiceContactCredentials/init(fromBackendReply:contactIDKey:participantIDKey:tokenKey:meetingKey:attendeeKey:)``.
+    public func startVoice(credentials: VoiceContactCredentials) async throws {
+        try await start(.voice) { try await self.broker.checkSupplied(credentials) }
+    }
+
+    /// Start a voice contact your app starts when the session asks: web's `voiceDetails` given as
+    /// a function.
+    ///
+    /// The session is ``ContactState/connecting`` while `credentials` runs. What it returns is
+    /// then used exactly as `startVoice(credentials:)` uses a value:
+    /// your backend's ``TouchpointBackend/startVoiceContact(_:)`` is not called and expired
+    /// credentials are refused. If it throws, the session returns to ``ContactState/idle``, emits
+    /// ``ContactEvent/failed(_:)`` and rethrows, as `credentialVendingFailed` unless it is already
+    /// a `TouchpointError`. An ``end()`` while it runs wins: the session is idle at once and free
+    /// for a new start, and the late result is discarded. Cancelling the calling task while it
+    /// runs returns the session to idle without a `failed` event: if you cancel a start to time it
+    /// out, tell the customer yourself.
+    public func startVoice(credentials: @MainActor () async throws -> VoiceContactCredentials) async throws {
+        try await start(.voice) {
+            let supplied: VoiceContactCredentials
+            do { supplied = try await credentials() } catch { throw CredentialBroker.map(error) }
+            return try await self.broker.checkSupplied(supplied)
+        }
+    }
+
+    private func start(_ modality: Modality, supplied: Bool = false,
+                       vend: () async throws -> any ExpiringCredentials) async throws {
+        // Guard on `isStarting` as well as `isActive`, for the window between a start's
+        // `.connecting` and its contact existing. A start that `end()` cancelled has released its
+        // claim, so a new start (a restart, a Retry) may begin at once; the cancelled one's late
+        // result is discarded by the generation check, however long its vend takes.
         guard !isActive, !isStarting else { throw TouchpointError.invalidConfiguration("a contact is already active; call end() first") }
         guard let transport = transports[modality] else {
             throw TouchpointError.invalidConfiguration("no transport registered for \(modality.rawValue)")
         }
-        // The vend is a backend round trip (1–2 s for StartWebRTCContact). An `end()` that lands in
-        // that window must win locally: the credentials are discarded and nothing connects, so the
+        // The vend is a backend round trip (1–2 s for StartWebRTCContact), the host's own closure,
+        // or a short hop to the broker for credentials the host supplied. The session is
+        // `.connecting` for all of it, as web sets its "Connecting…" interim message before it
+        // awaits `details()`, so a surface opened for the contact says so while the credentials
+        // resolve. No contact exists yet: `contactID` is nil, and a vend that fails returns the
+        // session to `.idle` with a `failed` event rather than ending anything.
+        //
+        // An `end()` that lands in that window must win locally: the session goes back to `.idle`
+        // at once, the credentials are discarded when they arrive and nothing connects, so the
         // customer's end is honoured and no media or socket comes up. The contact the backend
         // already created is *not* ended — the SDK has no backend call for that — and is left to
         // Connect's own disconnect timeout. Closing it outright needs an `endContact` on
@@ -160,38 +288,106 @@ public final class TouchpointSession {
         startGeneration &+= 1
         let generation = startGeneration
         isStarting = true
-        defer { isStarting = false }
-        let credentials = try await vend()
-        guard generation == startGeneration else {
-            throw TouchpointError.invalidConfiguration("start was cancelled by end() while credentials were being vended")
-        }
-        let id = Self.contactID(of: credentials)
-        try await store.upsertConversation(contactID: id, modality: modality)
-        // The store write is a second suspension inside the window `end()` treats as "starting".
-        guard generation == startGeneration else {
-            throw TouchpointError.invalidConfiguration("start was cancelled by end() while the conversation was being recorded")
+        startingModality = modality
+        // Only the current start may clear the claim: an `end()` that cancelled this one has
+        // already released it, and a newer start may hold it by the time this one returns.
+        defer { if generation == startGeneration { isStarting = false } }
+        replay.removeAll()               // a new contact starts a new replay, its `.connecting` first
+        contactID = nil
+        participants = ParticipantSet()  // a late subscriber must not be handed the last contact's
+        authenticationCard = nil
+        state = .connecting
+        let credentials: any ExpiringCredentials
+        let id: String
+        var vendedID: String?            // the contact the credentials name, once they have arrived
+        var recorded: [UUID] = []        // held messages written, or being written, under the new contact
+        do {
+            credentials = try await vend()
+            vendedID = Self.contactID(of: credentials)
+            guard generation == startGeneration else {
+                throw TouchpointError.invalidConfiguration("start was cancelled by end() while credentials were being vended")
+            }
+            id = Self.contactID(of: credentials)
+            try await store.upsertConversation(contactID: id, modality: modality)
+            // The store write is a second suspension inside the window `end()` treats as "starting".
+            guard generation == startGeneration else {
+                throw TouchpointError.invalidConfiguration("start was cancelled by end() while the conversation was being recorded")
+            }
+            // Chat credentials are kept for `resume(contactID:)` only now, by a start still wanted,
+            // so an abandoned start never writes them over a newer start's for the same contact.
+            if let chat = credentials as? ChatContactCredentials {
+                _ = await broker.adoptChatContact(chat)
+                credentialsKeptBy[id] = generation
+                guard generation == startGeneration else {
+                    throw TouchpointError.invalidConfiguration("start was cancelled by end() while the conversation was being recorded")
+                }
+            }
+            // Messages sent while connecting go into the outbox now, in the order they were sent,
+            // before `contactID` is published: a send landing during these writes is still held,
+            // so nothing overtakes them. The flush on `.connected` sends them.
+            // Each message leaves the held list before the write suspends: an `end()` during the
+            // write fails what is still held, and this message is failed below with the others
+            // already recorded.
+            while !heldMessages.isEmpty {
+                let message = heldMessages.removeFirst()
+                recorded.append(message.clientMessageID)
+                neverSent.insert(message.clientMessageID)
+                try await store.append(contactID: id, message: message)
+                guard generation == startGeneration else {
+                    throw TouchpointError.invalidConfiguration("start was cancelled by end() while the conversation was being recorded")
+                }
+            }
+        } catch {
+            // Whatever was sent while connecting has no contact to go to. Rows already recorded are
+            // marked in the store too, so a reload does not show them as still sending.
+            for clientID in recorded { _ = try? await store.updateDeliveryState(clientMessageID: clientID, to: .failed) }
+            failDeliveries(recorded)
+            neverSent.subtract(recorded)
+            // No contact was joined, so credentials this start kept for `resume(contactID:)` go too,
+            // unless a newer start has since kept its own for the same contact.
+            if let vendedID, credentialsKeptBy[vendedID] == generation {
+                credentialsKeptBy[vendedID] = nil
+                await broker.forgetContactCredentials(contactID: vendedID)
+            }
+            // A start that `end()` cancelled is already `.idle`, its held messages already failed,
+            // and a newer start may be holding messages of its own.
+            if generation == startGeneration {
+                failHeldMessages()
+                // The caller cancelling its own start is not a failure to report: it knows.
+                if !Task.isCancelled { emitStartFailure((error as? TouchpointError) ?? .persistenceFailure("start: \(type(of: error))")) }
+                state = .idle
+            }
+            throw error
         }
         contactID = id
+        credentialsKeptBy[id] = nil      // the contact is live; its end forgets them
         self.modality = modality
         self.credentials = credentials
         self.transport = transport
-        participants = ParticipantSet()
-        authenticationCard = nil
         attempt = 0
         reconnectStarted = nil          // a new contact gets a fresh reconnection budget
         contactGeneration &+= 1
-        replay.removeAll()               // a new contact starts a new replay
         // Dispatch is per contact. A fresh contact has no participants, so inheriting the previous
         // one's suspension would leave Live Sync off with nothing left to re-enable it — the
         // previous contact's Live Sync was torn down at its end, so there is no transition to report.
-        dispatch = .enabled
-        dispatchReason = nil
-        state = .connecting
+        // A chat contact the app supplied may already be under way, a human agent on it, so it
+        // starts as a resume does: suspended until the transcript says who is there.
+        let rejoinable = supplied && modality == .chat
+        dispatch = rejoinable ? .suspended : .enabled
+        dispatchReason = rejoinable ? .resumedUnreconciled : nil
+        needsReconciliation = rejoinable
+        if rejoinable { emit(.liveSyncDispatchChanged(.suspended, reason: .resumedUnreconciled)) }
         startPump(transport)
-        // From here the contact exists and is `.connecting`, so an `end()` must tear it down like
-        // any other rather than cancel a start that has nothing left to cancel.
+        // From here the contact exists, so an `end()` must tear it down like any other rather
+        // than cancel a start that has nothing left to cancel.
         isStarting = false
         let contact = contactGeneration
+        if rejoinable {
+            await liveSync?.suspendDispatch(reason: .resumedUnreconciled)
+            guard contact == contactGeneration else {
+                throw TouchpointError.invalidConfiguration("the contact ended before the transport connected")
+            }
+        }
         do {
             try await transport.connect(credentials: credentials)
         } catch {
@@ -215,8 +411,12 @@ public final class TouchpointSession {
     /// End the contact. Retains the conversation; queued messages become `failed`.
     public func end() async {
         if isStarting {
-            // Nothing to tear down yet; cancel the start in flight. Its vend result is discarded.
+            // Nothing to tear down yet; cancel the start in flight. Its vend result is discarded,
+            // and the session is idle again now rather than when the vend returns.
             startGeneration &+= 1
+            isStarting = false           // the session is free for a new start or a resume now
+            failHeldMessages()           // as an end fails the outbox of a live contact
+            state = .idle
             return
         }
         guard isActive || state == .suspended else { return }
@@ -232,7 +432,7 @@ public final class TouchpointSession {
     /// which is the case for every contact that has ended: those stay readable through
     /// `transcript(contactID:)` but are not resumable on the wire.
     public func resume(contactID: String) async throws {
-        guard !isActive else { throw TouchpointError.invalidConfiguration("a contact is already active") }
+        guard !isActive, !isStarting else { throw TouchpointError.invalidConfiguration("a contact is already active") }
         guard let record = try await store.conversation(contactID: contactID) else { throw TouchpointError.contactNotFound }
         guard record.modality == .chat, let credentials = await broker.storedChatCredentials(contactID: contactID) else {
             throw TouchpointError.contactNotFound     // voice is not resumable (dead meeting); ended chats have no token
@@ -295,10 +495,16 @@ public final class TouchpointSession {
     /// Queue a message: persist as `.sending` (the optimistic echo), then flush the outbox. Returns
     /// the client id — the idempotency key. Offline, the message simply waits; the next
     /// `.connected` flushes it. At-least-once with client-side deduplication.
+    ///
+    /// Also accepted while a chat start is still resolving its credentials, as web's `sendChatMessage`
+    /// waits for the connection: the echo shows at once, and the message joins the new contact's
+    /// outbox ahead of anything sent later. If the start fails or ``end()`` cancels it, the message
+    /// becomes `failed`. Until the contact exists it is held in memory only, so it is lost if the
+    /// app is terminated first. The same holds for the other sends. Throws with no contact and no
+    /// start.
     public func send(_ body: String) async throws -> UUID {
-        guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
         let message = StoredMessage(clientMessageID: UUID(), body: body, direction: .outbound, participantRole: .customer, deliveryState: .sending)
-        return try await enqueue(message, contactID: contactID)
+        return try await queue(message)
     }
 
     /// Tell the agent the customer is typing — what a composer calls as the draft changes. Web's
@@ -376,14 +582,14 @@ public final class TouchpointSession {
     /// is sent as the choice's text instead.
     @discardableResult
     public func sendChoice(_ choice: InteractiveChoice) async throws -> UUID {
-        guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
+        guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
         // Past Connect's limit for an interactive response, the choice goes as its words, so
         // the conversation continues rather than the send failing. Web
         // drops it silently.
         let response = try? InteractiveContent.choiceResponse(choice)
         let message = StoredMessage(clientMessageID: UUID(), body: choice.text, direction: .outbound, participantRole: .customer,
                                     deliveryState: .sending, interactiveJSON: try response.map { try JSONEncoder().encode($0) })
-        return try await enqueue(message, contactID: contactID)
+        return try await queue(message)
     }
 
     /// Fill a slot from a modality: a carousel card tapped, a date picked. Web's `sendSlots`
@@ -393,11 +599,11 @@ public final class TouchpointSession {
     /// outbox as any send, so a pick made offline goes out on reconnect.
     @discardableResult
     public func sendSlot(id: String, value: String) async throws -> UUID {
-        guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
+        guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
         let response = try InteractiveContent.slotResponse(id: id, value: value)
         let message = StoredMessage(clientMessageID: UUID(), body: "", direction: .outbound, participantRole: .customer,
                                     deliveryState: .sending, interactiveJSON: try JSONEncoder().encode(response))
-        return try await enqueue(message, contactID: contactID)
+        return try await queue(message)
     }
 
     /// Resolve a Connect View reference (its `viewToken`) into its definition, for the guide
@@ -416,14 +622,46 @@ public final class TouchpointSession {
     /// object. Throws `invalidConfiguration` with no active contact, or past Connect's size limit.
     @discardableResult
     public func sendViewResponse(viewName: String?, action: String, data: Data) async throws -> UUID {
-        guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
+        guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
         let response = try InteractiveContent.viewResponse(viewName: viewName, action: action, dataJSON: data)
         let message = StoredMessage(clientMessageID: UUID(), body: "", direction: .outbound, participantRole: .customer,
                                     deliveryState: .sending, interactiveJSON: try JSONEncoder().encode(response))
-        return try await enqueue(message, contactID: contactID)
+        return try await queue(message)
+    }
+
+    /// A contact to send on, or one being started: web's `sendChatMessage` waits on
+    /// `connectionReady`, so a message sent while "Connecting…" is the customer's message all the same.
+    private var canQueue: Bool { (contactID != nil && transport != nil) || isVending }
+
+    /// A chat start is waiting for its credentials or recording its contact: `.connecting`, no
+    /// `contactID` yet, and not cancelled by `end()` (which puts the session back to `.idle`).
+    private var isVending: Bool { isStarting && startingModality == .chat && contactID == nil && state == .connecting }
+
+    /// Into the outbox of the live contact, or — while the contact's credentials are still
+    /// resolving — held in memory with its optimistic echo shown, then written to that outbox once
+    /// the contact is recorded, ahead of anything sent after. Held messages fail if the start does,
+    /// or if `end()` cancels it, as an end fails a live contact's outbox.
+    private func queue(_ message: StoredMessage) async throws -> UUID {
+        if let contactID, transport != nil { return try await enqueue(message, contactID: contactID) }
+        guard isVending else { throw TouchpointError.invalidConfiguration("no active contact") }
+        heldMessages.append(message)
+        emit(.messageReceived(Message(message)))
+        return message.clientMessageID
+    }
+
+    /// Fail everything sent while connecting that has not reached the store.
+    private func failHeldMessages() {
+        let held = heldMessages.map(\.clientMessageID)
+        heldMessages.removeAll()
+        failDeliveries(held)
+    }
+
+    private func failDeliveries(_ clientIDs: [UUID]) {
+        for id in clientIDs { emit(.deliveryStateChanged(DeliveryUpdate(clientMessageID: id, state: .failed))) }
     }
 
     private func enqueue(_ message: StoredMessage, contactID: String) async throws -> UUID {
+        neverSent.insert(message.clientMessageID)
         try await store.append(contactID: contactID, message: message)
         // The optimistic echo is an event like any other: a UI bound only to `events` must show the
         // bubble now, not when it next rebuilds from the store.
@@ -491,6 +729,7 @@ public final class TouchpointSession {
                     inFlight[m.clientMessageID] = nil                                           // lost on a live socket: resend
                 }
                 inFlight[m.clientMessageID] = .now
+                neverSent.remove(m.clientMessageID)   // from here a server echo may be this send
                 do {
                     try await transport.send(OutboundMessage(clientMessageID: m.clientMessageID, body: m.body,
                                                              interactiveResponse: Self.interactiveResponse(of: m)))
@@ -582,10 +821,10 @@ public final class TouchpointSession {
         // A failed choice is retried as a choice: its row still carries the response it was sent with.
         if failed.direction == .outbound, let response = failed.interactive,
            response.templateType == InteractiveContent.touchpointModalityTemplateType {
-            guard let contactID, transport != nil else { throw TouchpointError.invalidConfiguration("no active contact") }
+            guard canQueue else { throw TouchpointError.invalidConfiguration("no active contact") }
             let message = StoredMessage(clientMessageID: UUID(), body: failed.body, direction: .outbound, participantRole: .customer,
                                         deliveryState: .sending, interactiveJSON: try JSONEncoder().encode(response))
-            return try await enqueue(message, contactID: contactID)
+            return try await queue(message)
         }
         return try await send(failed.body)
     }
@@ -656,8 +895,13 @@ public final class TouchpointSession {
     private var reconnectTask: Task<Void, Never>?
     private var attempt = 0
     private var reconnectStarted: ContinuousClock.Instant?
-    /// Set by `resume()` and `.disconnected`; consumed on the next `.connected` to pull the server transcript.
+    /// Set by `resume()`, `.disconnected` and a start on supplied chat credentials; consumed on the
+    /// next `.connected` to pull the server transcript.
     private var needsReconciliation = false
+    /// Outbox rows written by this session and not yet handed to the transport. A message the
+    /// server holds can be one of ours whose acknowledgement was lost only if it was sent, so these
+    /// are never matched to one; rows an earlier run of the app sent still are.
+    private var neverSent: Set<UUID> = []
     private var reconcileAttempt = 0
     private var reconcileRetry: Task<Void, Never>?
     private var flushTask: Task<Void, Never>?
@@ -697,12 +941,21 @@ public final class TouchpointSession {
     /// Bumped by every `start` and by an `end()` that arrives during one's vend (see `start`).
     private var startGeneration: UInt = 0
     private var isStarting = false
+    /// What the start in flight is starting: only a chat holds messages sent while it connects.
+    private var startingModality: Modality?
+    /// Which start kept each contact's chat credentials while it had not yet joined, so a start
+    /// that fails forgets only what it kept, not what a newer start kept for the same contact.
+    private var credentialsKeptBy: [String: UInt] = [:]
+    /// Messages sent while the starting contact's credentials resolve; see `queue(_:)`.
+    private var heldMessages: [StoredMessage] = []
 
     private var isTerminal: Bool { if case .ended = state { true } else { false } }
 
     /// Whether a contact is live on this session: connecting, connected, or reconnecting. `idle`,
     /// `suspended` and `ended` are not — note `contactID` stays set after an end so the ended
     /// conversation remains addressable, so this is the test for "something is on the wire".
+    /// A start is `connecting`, and so active, while its credentials resolve, before any contact
+    /// exists.
     public var isActive: Bool {
         switch state {
         case .connecting, .connected, .reconnecting: true
@@ -717,6 +970,14 @@ public final class TouchpointSession {
     package func reportSecurityRejection(_ error: TouchpointError) {
         guard isActive else { return }
         emit(.failed(error))
+    }
+
+    /// A start whose credentials failed stays failed until the next start, so unlike other
+    /// failures it is replayed: a chat panel that subscribes afterwards still shows that it could
+    /// not connect. (A failed first connect ends the contact, and the end is what is replayed.)
+    private func emitStartFailure(_ error: TouchpointError) {
+        emit(.failed(error))
+        replay.append(.failed(error))
     }
 
     private func emit(_ e: ContactEvent) {
@@ -741,7 +1002,8 @@ public final class TouchpointSession {
     ///
     /// Excluded are the genuinely momentary ones: replaying a `failed` from a blip that has since
     /// recovered would have a host raise an alert for a condition that no longer holds, and
-    /// `transcriptReconciled` describes an event, not a state.
+    /// `transcriptReconciled` describes an event, not a state. The exception is a start that
+    /// failed, which still holds until the next start, and is added by `emitStartFailure`.
     private static func isReplayable(_ e: ContactEvent) -> Bool {
         switch e {
         case .stateChanged, .messageReceived, .deliveryStateChanged, .participantsChanged,
@@ -1042,7 +1304,7 @@ public final class TouchpointSession {
     /// an **inbound** one — what ``onIncomingMessages`` reports — and `nil` otherwise.
     @discardableResult
     private func appendAndEmit(contactID: String, _ message: StoredMessage) async throws -> Message? {
-        switch try await store.append(contactID: contactID, message: message) {
+        switch try await store.append(contactID: contactID, message: message, notAdopting: neverSent) {
         case .appended:
             let new = Message(message)
             emit(.messageReceived(new))
@@ -1158,6 +1420,7 @@ public final class TouchpointSession {
         transport = nil
         credentials = nil
         needsReconciliation = false
+        neverSent.removeAll()
         state = .ended(reason)
         emit(.contactEnded(reason: reason))
         // Keep only the terminal events: a surface opening after the end should see that it ended,

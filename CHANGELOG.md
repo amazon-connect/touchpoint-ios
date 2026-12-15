@@ -18,6 +18,24 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   context posts wait up to 2.5 seconds for the key. Pass `sessionKeyStore:` to keep the key in the
   Keychain across a relaunch; without it the key is held in memory only. `teardown()` deletes it.
   `LiveSyncClient.sessionKey` returns it, for a Live Sync Script step your app posts itself.
+- `TouchpointCore`: `TouchpointSession.startChat(credentials:)` and `startVoice(credentials:)`
+  start a contact your app has already started, the counterpart of web's `details` and
+  `voiceDetails` given as a value. Your backend is not called for that start; chat credentials
+  are persisted for `resume(contactID:)` and forgotten at the end, as on the request path. A chat
+  started this way may already be under way, so, as on a resume, Live Sync dispatch is suspended
+  until its transcript has been read once connected, and stays suspended if a human agent is on
+  the contact or the transcript cannot be read.
+- `TouchpointVoice`: `TouchpointVoiceCall(…, startContact:)` lets your app start the call's
+  contact itself, for example with `startVoice(credentials:)`. It runs inside the CallKit start
+  and again on every `start()`, so Retry starts a fresh contact. Without it, nothing changes.
+- `TouchpointCore`: `startChat(credentials:)` and `startVoice(credentials:)` refuse credentials
+  whose `expiresAt` has passed with `credentialVendingFailed`, before anything connects or is
+  persisted. The request overloads are unchanged.
+- `TouchpointCore`: `startChat(credentials:)` and `startVoice(credentials:)` also take a closure
+  the session calls for the credentials, web's `details` and `voiceDetails` given as a function.
+  Your backend is not called; the result is checked and kept as a value is.
+- `TouchpointChat`: a start that fails shows "Failed to connect. Please try again." in the
+  transcript, with Start new conversation when you set `onRestart`.
 
 ### Changed
 
@@ -28,6 +46,18 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   or reconnect ticket refreshes it once. A refused handshake refreshes it once and retries at once,
   then backs off, refreshing again on every fifth refusal until a socket opens. A 401 on the
   handshake or a context post still refreshes every time.
+- `TouchpointCore`: every start is `.connecting`, and `isActive`, from the call, while its
+  credentials resolve, not only once they have arrived; `contactID` is `nil` until the contact
+  is recorded. A
+  start whose credentials fail returns to `.idle` and emits `failed` before it throws, and a
+  subscriber that attaches later still hears that `failed`. An `end()` in that window returns to
+  `.idle` at once, and the session can start again straight away; the abandoned start's
+  credentials are discarded when they arrive. Cancelling the task that called a start, while its
+  credentials resolve, is not reported as a failure.
+- `TouchpointCore`: a message sent in that window (text, choice, slot or view response) is
+  accepted, as web queues it, rather than refused for having no contact: its echo shows at once,
+  and it goes out through the outbox once connected, or becomes `failed` if the start fails or is
+  ended.
 
 ### Fixed
 

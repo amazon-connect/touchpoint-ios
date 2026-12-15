@@ -228,11 +228,19 @@ public actor ConversationStore {
 
     @discardableResult
     public func append(contactID: String, message: StoredMessage) throws -> AppendOutcome {
+        try append(contactID: contactID, message: message, notAdopting: [])
+    }
+
+    /// `notAdopting`: outbox rows that have never been handed to the transport, so an outbound
+    /// message from the server with the same words cannot be one of them whose acknowledgement was
+    /// lost.
+    @discardableResult
+    func append(contactID: String, message: StoredMessage, notAdopting: Set<UUID>) throws -> AppendOutcome {
         let ctx = ModelContext(container)
         guard let c = try fetchConversation(contactID, ctx) else { throw TouchpointError.contactNotFound }
         if let sid = message.serverMessageID {
             if try fetchMessage(contactID: contactID, serverMessageID: sid, ctx) != nil { return .duplicate }
-            if message.direction == .outbound, let echo = try unacknowledgedEcho(in: c, body: message.body) {
+            if message.direction == .outbound, let echo = try unacknowledgedEcho(in: c, body: message.body, excluding: notAdopting) {
                 echo.serverMessageID = sid
                 echo.sequence = message.sequence
                 echo.deliveryState = DeliveryState.sent.rawValue
@@ -595,9 +603,11 @@ public actor ConversationStore {
 
     /// The oldest outbound row still `.sending` with no server id whose body matches. Decrypts only
     /// the unacknowledged outbound rows, which are few.
-    private func unacknowledgedEcho(in c: TouchpointSchemaV1.PersistedConversation, body: String) throws -> TouchpointSchemaV1.PersistedMessage? {
+    private func unacknowledgedEcho(in c: TouchpointSchemaV1.PersistedConversation, body: String,
+                                    excluding: Set<UUID>) throws -> TouchpointSchemaV1.PersistedMessage? {
         guard let ctx = c.modelContext else { return nil }
-        for r in try pendingRows(contactID: c.contactID, ctx) where (try? decrypt(r.bodyCiphertext, clientMessageID: r.clientMessageID)) == body { return r }
+        for r in try pendingRows(contactID: c.contactID, ctx) where !excluding.contains(r.clientMessageID)
+            && (try? decrypt(r.bodyCiphertext, clientMessageID: r.clientMessageID)) == body { return r }
         return nil
     }
 
