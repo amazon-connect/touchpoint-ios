@@ -12,7 +12,8 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 ### Added
 
 - `TouchpointVoice`: `TouchpointVoiceCall(…, attributes:)` sends contact attributes, such as the
-  screen the customer called from, to your backend's `startVoiceContact` on every start.
+  screen the customer called from, to your backend's `startVoiceContact` on every start. A call
+  started through `startContact` doesn't use them.
 - README: using Touchpoint web's `chatEndpoint` and `voiceEndpoint`, with a backend to copy that
   sends web's requests, and the mapping from web's config.
 - `TouchpointLiveSync`: Live Sync session keys. Every connect declares `protocol=2`. The client

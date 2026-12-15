@@ -123,9 +123,10 @@ public final class TouchpointVoiceCall {
     ///     Retry and restart each start a fresh contact: fetch new credentials inside it rather than
     ///     capturing one set. A thrown error fails the call ("Call failed", with Retry), and one
     ///     that is not a `TouchpointError` arrives as `credentialVendingFailed`. Returning without
-    ///     having started a voice contact on the session fails the call too. `allowsScreenShare`
-    ///     is then yours to pass to `StartWebRTCContact`. Default `nil`: the session starts the
-    ///     contact through your backend's ``TouchpointBackend/startVoiceContact(_:)``.
+    ///     having started a voice contact on the session fails the call too. `attributes` and
+    ///     `allowsScreenShare` are then yours to pass to `StartWebRTCContact`. Default `nil`: the
+    ///     session starts the contact through your backend's
+    ///     ``TouchpointBackend/startVoiceContact(_:)``.
     public convenience init(session: TouchpointSession, transport: VoiceTransport, displayName: String,
                             permissionPolicy: PermissionPolicy = .never, allowsScreenShare: Bool = false,
                             attributes: [String: String] = [:],
