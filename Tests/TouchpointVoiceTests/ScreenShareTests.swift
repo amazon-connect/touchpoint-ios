@@ -317,7 +317,7 @@ struct ScreenShareFacadeTests {
 
         rig.notifications.post(name: Rig.didEnterBackground, object: nil)
         #expect(await eventuallyOnMain { rig.call.screenShare == .available })
-        #expect(rig.meeting.shareStops == 1)
+        #expect(await eventuallyOnMain { rig.meeting.shareStops == 1 })
     }
 
     @Test("Starting through the facade while unavailable throws")

@@ -131,12 +131,18 @@ struct VoiceCallTests {
     func routeChange() async throws {
         let rig = try await Rig.make()
         try await rig.call.start(); _ = try await rig.systemStarts()
-        rig.meeting.started(); await Task.yield()
+        rig.meeting.started()
+        // Connected: the transport has handled the join, including its own device selection, so
+        // the count read below is the baseline.
+        #expect(await eventuallyOnMain { rig.call.state == .connected })
         rig.meeting.devices = [VoiceAudioDevice(label: "Pods", kind: .bluetooth), VoiceAudioDevice(label: "Speaker", kind: .speaker)]
         let chosenBefore = rig.meeting.chosenDevices.count
         rig.audio.routeChanged(.newDeviceAvailable, to: "Pods")                 // Bluetooth connected mid-call
         #expect(await eventuallyOnMain { rig.meeting.chosenDevices.last?.label == "Pods" })
         #expect(rig.meeting.chosenDevices.count == chosenBefore + 1)
+        // The call takes the new output once the selection returns; wait for that before the next
+        // change, which is compared against it.
+        #expect(await eventuallyOnMain { rig.announced.value.contains { $0.contains("Pods") } })
         // The customer picks the speaker in the CallKit route menu: reflected and announced, not overridden.
         rig.audio.routeChanged(.override, to: "Speaker")
         #expect(await eventuallyOnMain { rig.announced.value.contains { $0.contains("Speaker") } })
@@ -155,13 +161,14 @@ struct VoiceCallTests {
         #expect(await eventuallyOnMain { rig.call.state == .connected })
         rig.audio.interruptionBegan()
         #expect(await eventuallyOnMain { rig.meeting.muteCalls.last == true })
-        #expect(rig.announced.value.contains(TouchpointStrings.callInterrupted))
+        // Announced once the mute has gone through, so wait for it rather than read it at once.
+        #expect(await eventuallyOnMain { rig.announced.value.contains(TouchpointStrings.callInterrupted) })
         rig.audio.interruptionEnded(shouldResume: true)
         #expect(await eventuallyOnMain { rig.meeting.muteCalls.last == false })
-        #expect(rig.announced.value.contains(TouchpointStrings.callResumed))
+        #expect(await eventuallyOnMain { rig.announced.value.contains(TouchpointStrings.callResumed) })
 
         rig.audio.interruptionBegan()
-        _ = await eventuallyOnMain { rig.meeting.muteCalls.last == true }
+        #expect(await eventuallyOnMain { rig.meeting.muteCalls.last == true })
         let before = rig.meeting.muteCalls.count
         rig.audio.interruptionEnded(shouldResume: false)
         try? await Task.sleep(for: .milliseconds(30))
