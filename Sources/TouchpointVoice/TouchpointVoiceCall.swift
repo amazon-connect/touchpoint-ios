@@ -96,6 +96,7 @@ public final class TouchpointVoiceCall {
     /// The pump has reported this start's failure, so the start's own catch does not again.
     private var failureReported = false
     private let displayName: String
+    private let attributes: [String: String]
     private let allowsScreenShare: Bool
     @ObservationIgnored private let startContact: (@MainActor (TouchpointSession) async throws -> Void)?
 
@@ -111,6 +112,10 @@ public final class TouchpointVoiceCall {
     ///   - allowsScreenShare: the customer may share this app's screen when the agent asks. Sent to
     ///     the host backend as ``VoiceContactRequest/screenShare``, which must then allow it on
     ///     `StartWebRTCContact`. Default `false`: the call is exactly as it was without it.
+    ///   - attributes: contact attributes for the flow, such as the screen the customer called from.
+    ///     Sent to the host backend as ``VoiceContactRequest/attributes`` on every start, for it to
+    ///     pass to `StartWebRTCContact` as `Attributes`. As for chat, keep them small and keep
+    ///     secrets out of them. Not used when `startContact` starts the contact.
     ///   - startContact: how the call's contact starts, for an app that starts it itself. It is
     ///     given this call's `session` and must start the contact on it, typically with
     ///     `startVoice(credentials:)`. It runs where the default start does,
@@ -123,14 +128,15 @@ public final class TouchpointVoiceCall {
     ///     contact through your backend's ``TouchpointBackend/startVoiceContact(_:)``.
     public convenience init(session: TouchpointSession, transport: VoiceTransport, displayName: String,
                             permissionPolicy: PermissionPolicy = .never, allowsScreenShare: Bool = false,
+                            attributes: [String: String] = [:],
                             startContact: (@MainActor (TouchpointSession) async throws -> Void)? = nil) {
         let callKit = CallKitCallSystem()
         self.init(session: session, transport: transport, provider: callKit, controller: callKit,
                   audioSession: SystemAudioSession(), permissions: MicrophonePermissionRequester(),
                   permissionPolicy: permissionPolicy,
                   backgroundModes: Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? [],
-                  displayName: displayName, allowsScreenShare: allowsScreenShare, startContact: startContact,
-                  backgroundNotification: UIApplication.didEnterBackgroundNotification,
+                  displayName: displayName, allowsScreenShare: allowsScreenShare, attributes: attributes,
+                  startContact: startContact, backgroundNotification: UIApplication.didEnterBackgroundNotification,
                   announce: LiveAnnouncer.announce)
     }
     #endif
@@ -138,6 +144,7 @@ public final class TouchpointVoiceCall {
     init(session: TouchpointSession, transport: VoiceTransport, provider: any CallProviding, controller: any CallControlling,
          audioSession: any VoiceAudioSessionControlling, permissions: any PermissionRequesting, permissionPolicy: PermissionPolicy,
          backgroundModes: [String], displayName: String, allowsScreenShare: Bool = false,
+         attributes: [String: String] = [:],
          startContact: (@MainActor (TouchpointSession) async throws -> Void)? = nil,
          notificationCenter: NotificationCenter = .default, backgroundNotification: Notification.Name? = nil,
          announce: @escaping @MainActor (String) -> Void) {
@@ -150,6 +157,7 @@ public final class TouchpointVoiceCall {
         self.permissionPolicy = permissionPolicy
         self.announceText = announce
         self.displayName = displayName
+        self.attributes = attributes
         // The actions the system's CallKit callbacks drive. Each is the one place its job happens.
         let box = WeakBox()
         manager = TouchpointCallManager(
@@ -371,7 +379,8 @@ public final class TouchpointVoiceCall {
                         throw TouchpointError.invalidConfiguration("startContact returned without starting a voice contact on the call's session")
                     }
                 } else {
-                    try await self.session.startVoice(VoiceContactRequest(displayName: self.displayName, screenShare: self.allowsScreenShare))
+                    try await self.session.startVoice(VoiceContactRequest(displayName: self.displayName, attributes: self.attributes,
+                                                                                screenShare: self.allowsScreenShare))
                 }
             } catch {
                 // The session's own errors are `TouchpointError`s; anything else came from the host's
