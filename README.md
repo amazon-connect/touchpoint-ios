@@ -155,7 +155,7 @@ for chat and the [StartWebRTCContact sample](https://github.com/amazon-connect/a
 for voice. If your web page already runs Touchpoint, use the endpoints it already has.
 
 This backend sends web's request bodies, with `ClientToken` added for voice, and reads the
-responses web accepts. Copy it into your app:
+response shapes web accepts. Copy it into your app:
 
 ```swift
 import Foundation
@@ -234,7 +234,7 @@ struct WebEndpointsBackend: TouchpointBackend {
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw TouchpointError.httpFailure(statusCode: status, responseBody: nil) }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw TouchpointError.malformedPayload("the endpoint returned no JSON object")
         }
         return json
@@ -267,37 +267,41 @@ Then use it wherever this guide uses `MyBackend`:
 let backend = WebEndpointsBackend(
     chatEndpoint: URL(string: "https://example.execute-api.us-west-2.amazonaws.com/prod/chat")!,
     voiceEndpoint: URL(string: "https://example.execute-api.us-west-2.amazonaws.com/prod/voice")!,
-    voiceCustomerName: { "Jordan" })
+    voiceCustomerName: { "Jordan" })   // without it, a call's customer is "Customer"
 ```
 
 An endpoint whose reply lacks a field the session needs (a contact id, a participant id or token,
 or a call's meeting and attendee) fails the start with `malformedPayload` naming the field.
 
-Web's settings for these endpoints map to the session:
+Web's connection settings map to the session:
 
 | Touchpoint web | iOS |
 | --- | --- |
 | `chatEndpoint`, `voiceEndpoint` | `WebEndpointsBackend(chatEndpoint:voiceEndpoint:)` |
-| `instanceId`, `contactFlowId` | `WebEndpointsBackend(instanceID:contactFlowID:)`, only if your endpoints take them. Both samples fall back to their own when they're left out. |
-| `region` | `ConnectChatTransport.live(regionName:)` |
+| `instanceId`, `contactFlowId` | Leave them out: both samples fall back to the ids they were deployed with. `WebEndpointsBackend(instanceID:contactFlowID:)` sends them only for an endpoint that requires them; in production, choose them on the server. |
+| `region` | `ConnectChatTransport.live(regionName:)`, and `LiveSyncConfiguration(region:)` for Live Sync |
 | `participantDisplayName` | `ChatContactRequest(displayName:)`; for voice, `WebEndpointsBackend(voiceCustomerName:)` |
 | `contactAttributes` | `ChatContactRequest(attributes:)`; for voice, `TouchpointVoiceCall(…, attributes:)` |
 | `screenShare` | `TouchpointVoiceCall(…, allowsScreenShare: true)` |
-| `details`, `voiceDetails` | `startChat(credentials:)`, `startVoice(credentials:)`; see above |
+| `supportedMessagingContentTypes` | The list in `startChatContact` above |
+| `authenticationEndpoint` | Not covered here: conform the backend to `AuthenticationRelaying` and post the completion to it (see [Sign-in](#4-sign-in-authenticate-customer)) |
+| `details`, `voiceDetails` | `startChat(credentials:)`, `startVoice(credentials:)`, which don't use this backend; see above |
 
 The StartChatContact sample doesn't pass your attributes on: it sets only `customerName`, from the
-display name. To reach the flow with others, change its function to forward `Attributes`.
+display name. To reach the flow with others, change its function to forward `Attributes`. The
+StartWebRTCContact sample ignores `ClientToken` and always allows screen sharing; in production,
+forward `ClientToken` and set `AllowedCapabilities` from the request.
 
 If you put authentication in front of the endpoints, pass it through `headers`, for example
 `headers: { ["Authorization": "Bearer \(try await auth.token())"] }`, where `auth` is your own
-sign-in. Both samples are for
-demos, as their READMEs say: they start a contact for anyone who calls them, on the instance and
-flow the caller names. For production, the list above applies to your endpoints too.
+sign-in. Neither sample authenticates its callers, as their READMEs say: they start a contact for
+anyone who calls them, on the instance and flow the caller names. For production, the list above
+applies to your endpoints too.
 
-An endpoint that accepts requests only from your web page's origin refuses the app's with a 403,
-because an app sends no `Origin` header. Have the endpoint accept requests without one and rely on
-the authentication you pass in `headers`, rather than sending your page's origin from the app:
-anyone can send any `Origin`, so the check authenticates nothing.
+An endpoint that accepts requests only from your web page's origin refuses the app's, often with a
+403, because an app sends no `Origin` header. Don't send your page's origin from the app: anyone
+can send any `Origin`, so the check authenticates nothing. Put authentication in front of the
+endpoint, pass it in `headers`, and then have the endpoint accept requests without an `Origin`.
 
 Web has no Live Sync endpoint, so `liveSyncCredentials()` throws `invalidConfiguration`. To use
 Live Sync, return its credentials there from your own service.
@@ -587,9 +591,9 @@ TouchpointVoiceMiniRail(call: call)
 - `session.contactID` isn't set when `start()` returns, because CallKit starts the call later.
   Read it from `onStateChange` once the call reaches `.connected`.
 - Your backend's `startVoiceContact` receives the call's `displayName` (your contact centre's name,
-  as CallKit shows it) and the `attributes` you pass to `TouchpointVoiceCall`, such as the screen
-  the customer called from. Identify the customer from your own authentication, not the
-  attributes.
+  as CallKit shows it, so don't send it as the customer's `DisplayName`) and the `attributes` you
+  pass to `TouchpointVoiceCall`, such as the screen the customer called from. Identify the customer
+  from your own authentication, not the attributes.
 - To start the call's contact yourself, pass `startContact`. It runs when CallKit has activated
   the audio session, where `startVoiceContact` would, and again on every `start()`, so Retry gets
   a fresh contact. Inside it, start the session with a request, a value or a closure, as for

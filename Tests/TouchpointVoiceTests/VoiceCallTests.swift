@@ -526,4 +526,3 @@ final class VoiceGate {
     var isWaiting: Bool { waiter != nil }
     func release(_ value: VoiceContactCredentials) { waiter?.resume(returning: value); waiter = nil }
 }
-

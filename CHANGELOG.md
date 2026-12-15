@@ -15,7 +15,8 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   screen the customer called from, to your backend's `startVoiceContact` on every start. A call
   started through `startContact` doesn't use them.
 - README: using Touchpoint web's `chatEndpoint` and `voiceEndpoint`, with a backend to copy that
-  sends web's requests, and the mapping from web's config.
+  sends web's request bodies and reads the response shapes web accepts, and the mapping from web's
+  connection settings.
 - `TouchpointLiveSync`: Live Sync session keys. Every connect declares `protocol=2`. The client
   takes the session key the service sends for the conversation, sends it as `nlx-session-key` on
   each context post, and reconnects with a single-use ticket from `.../reconnect-ticket`. A service that checks session
