@@ -146,6 +146,166 @@ contact, so a restart needs new ones, and credentials whose `expiresAt` has pass
 `credentialVendingFailed` before anything connects. For a call through `TouchpointVoiceCall`, start
 it from its `startContact` (see [Voice](#8-voice)).
 
+#### Using Touchpoint web's endpoints
+
+The app can use the same endpoints as Touchpoint for the web. Set them up as
+[Touchpoint web's prerequisites](https://github.com/amazon-connect/touchpoint#prerequisites)
+describe: the [StartChatContact API](https://github.com/amazon-connect/amazon-connect-chat-ui-examples/tree/master/cloudformationTemplates/startChatContactAPI)
+for chat and the [StartWebRTCContact sample](https://github.com/amazon-connect/amazon-connect-in-app-calling-examples/tree/main/Backend/AmazonConnectNetraApiSample)
+for voice. If your web page already runs Touchpoint, use the endpoints it already has.
+
+This backend sends web's request bodies, with `ClientToken` added for voice, and reads the
+response shapes web accepts. Copy it into your app:
+
+```swift
+import Foundation
+import TouchpointCore
+
+/// A Touchpoint web backend's chatEndpoint and voiceEndpoint, as a TouchpointBackend.
+struct WebEndpointsBackend: TouchpointBackend {
+    let chatEndpoint: URL
+    var voiceEndpoint: URL? = nil
+    var instanceID: String? = nil      // leave nil when the endpoints choose the
+    var contactFlowID: String? = nil   // instance and the flow themselves
+    /// The customer's name for a call, which the agent sees. `TouchpointVoiceCall`'s
+    /// `displayName` is your contact centre's name, which CallKit shows, so it is not sent as theirs.
+    var voiceCustomerName: @Sendable () async throws -> String = { "Customer" }
+    var headers: @Sendable () async throws -> [String: String] = { [:] }   // for example, your auth
+
+    func startChatContact(_ request: ChatContactRequest) async throws -> ChatContactCredentials {
+        var body = contactBody(request.displayName, request.attributes)
+        body["SupportedMessagingContentTypes"] = [
+            "text/plain", "text/markdown", "application/json",
+            "application/vnd.amazonaws.connect.message.interactive",
+            "application/vnd.amazonaws.connect.message.interactive.response",
+        ]
+        let reply = try await post(chatEndpoint, body)
+        guard let r = (reply["data"] as? [String: Any])?["startChatResult"] as? [String: Any] else {
+            throw TouchpointError.malformedPayload("chatEndpoint returned no startChatResult")
+        }
+        return ChatContactCredentials(contactID: try r.field("ContactId"), participantID: try r.field("ParticipantId"),
+                                      participantToken: try r.field("ParticipantToken"), expiresAt: nil)
+    }
+
+    func startVoiceContact(_ request: VoiceContactRequest) async throws -> VoiceContactCredentials {
+        guard let voiceEndpoint else { throw TouchpointError.invalidConfiguration("no voiceEndpoint") }
+        let customer = try await voiceCustomerName()
+        var body = contactBody(customer, request.attributes)
+        if let instanceID { body["ConnectInstanceId"] = instanceID }
+        body["DisplayName"] = customer
+        body["ClientToken"] = request.clientToken
+        if request.screenShare {   // as web asks for it
+            body["screenShare"] = true
+            body["AllowedCapabilities"] = ["Customer": ["ScreenShare": "SEND"], "Agent": ["ScreenShare": "SEND"]]
+        }
+        // The envelopes web accepts: the result at the top level, under `data`, or under a result key.
+        let reply = try await post(voiceEndpoint, body)
+        let data = reply["data"] as? [String: Any]
+        let r = data?["startWebRtcResult"] as? [String: Any] ?? data?["startWebRTCContactResult"] as? [String: Any]
+            ?? reply["startWebRtcResult"] as? [String: Any] ?? reply["startWebRTCContactResult"] as? [String: Any]
+            ?? data ?? reply
+        let c = r.value("ConnectionData") as? [String: Any] ?? r
+        return VoiceContactCredentials(contactID: try r.field("ContactId"), participantID: try r.field("ParticipantId"),
+                                       participantToken: try r.field("ParticipantToken"),
+                                       meetingJSON: try c.object("Meeting"), attendeeJSON: try c.object("Attendee"),
+                                       expiresAt: nil)
+    }
+
+    func liveSyncCredentials() async throws -> LiveSyncCredentials {
+        throw TouchpointError.invalidConfiguration("a Touchpoint web backend has no Live Sync endpoint")
+    }
+
+    // Web's request body. A nil id is left out, for endpoints that set it themselves.
+    private func contactBody(_ displayName: String, _ attributes: [String: String]) -> [String: Any] {
+        var body: [String: Any] = ["ParticipantDetails": ["DisplayName": displayName], "Attributes": attributes]
+        if let instanceID { body["InstanceId"] = instanceID }
+        if let contactFlowID { body["ContactFlowId"] = contactFlowID }
+        return body
+    }
+
+    private func post(_ endpoint: URL, _ body: [String: Any]) async throws -> [String: Any] {
+        var request = URLRequest(url: endpoint, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        // Web sends voice as text/plain only to avoid a browser's CORS preflight; the samples read
+        // the body either way, and an app has no preflight.
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (name, value) in try await headers() { request.setValue(value, forHTTPHeaderField: name) }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw TouchpointError.httpFailure(statusCode: status, responseBody: nil) }
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw TouchpointError.malformedPayload("the endpoint returned no JSON object")
+        }
+        return json
+    }
+}
+
+private extension [String: Any] {
+    // Web accepts both capitalisations: ContactId and contactId.
+    func value(_ name: String) -> Any? { self[name] ?? self[name.prefix(1).lowercased() + name.dropFirst()] }
+
+    func field(_ name: String) throws -> String {
+        guard let v = value(name) as? String, !v.isEmpty else {
+            throw TouchpointError.malformedPayload("the endpoint's response has no \(name)")
+        }
+        return v
+    }
+
+    func object(_ name: String) throws -> Data {
+        guard let v = value(name) as? [String: Any] else {
+            throw TouchpointError.malformedPayload("the endpoint's response has no \(name)")
+        }
+        return try JSONSerialization.data(withJSONObject: v)
+    }
+}
+```
+
+Then use it wherever this guide uses `MyBackend`:
+
+```swift
+let backend = WebEndpointsBackend(
+    chatEndpoint: URL(string: "https://example.execute-api.us-west-2.amazonaws.com/prod/chat")!,
+    voiceEndpoint: URL(string: "https://example.execute-api.us-west-2.amazonaws.com/prod/voice")!,
+    voiceCustomerName: { "Jordan" })   // without it, a call's customer is "Customer"
+```
+
+An endpoint whose reply lacks a field the session needs (a contact id, a participant id or token,
+or a call's meeting and attendee) fails the start with `malformedPayload` naming the field.
+
+Web's connection settings map to the session:
+
+| Touchpoint web | iOS |
+| --- | --- |
+| `chatEndpoint`, `voiceEndpoint` | `WebEndpointsBackend(chatEndpoint:voiceEndpoint:)` |
+| `instanceId`, `contactFlowId` | Leave them out: both samples fall back to the ids they were deployed with. `WebEndpointsBackend(instanceID:contactFlowID:)` sends them only for an endpoint that requires them; in production, choose them on the server. |
+| `region` | `ConnectChatTransport.live(regionName:)`, and `LiveSyncConfiguration(region:)` for Live Sync |
+| `participantDisplayName` | `ChatContactRequest(displayName:)`; for voice, `WebEndpointsBackend(voiceCustomerName:)` |
+| `contactAttributes` | `ChatContactRequest(attributes:)`; for voice, `TouchpointVoiceCall(…, attributes:)` |
+| `screenShare` | `TouchpointVoiceCall(…, allowsScreenShare: true)` |
+| `supportedMessagingContentTypes` | The list in `startChatContact` above |
+| `authenticationEndpoint` | Not covered here: conform the backend to `AuthenticationRelaying` and post the completion to it (see [Sign-in](#4-sign-in-authenticate-customer)) |
+| `details`, `voiceDetails` | `startChat(credentials:)`, `startVoice(credentials:)`, which don't use this backend; see above |
+
+The StartChatContact sample doesn't pass your attributes on: it sets only `customerName`, from the
+display name. To reach the flow with others, change its function to forward `Attributes`. The
+StartWebRTCContact sample ignores `ClientToken` and always allows screen sharing; in production,
+forward `ClientToken` and set `AllowedCapabilities` from the request.
+
+If you put authentication in front of the endpoints, pass it through `headers`, for example
+`headers: { ["Authorization": "Bearer \(try await auth.token())"] }`, where `auth` is your own
+sign-in. Neither sample authenticates its callers, as their READMEs say: they start a contact for
+anyone who calls them, on the instance and flow the caller names. For production, the list above
+applies to your endpoints too.
+
+An endpoint that accepts requests only from your web page's origin refuses the app's, often with a
+403, because an app sends no `Origin` header. Don't send your page's origin from the app: anyone
+can send any `Origin`, so the check authenticates nothing. Put authentication in front of the
+endpoint, pass it in `headers`, and then have the endpoint accept requests without an `Origin`.
+
+Web has no Live Sync endpoint, so `liveSyncCredentials()` throws `invalidConfiguration`. To use
+Live Sync, return its credentials there from your own service.
+
 `DevelopmentBackend` takes literal Live Sync keys so you can try Live Sync before your backend
 exists. It is compiled into debug builds only.
 
@@ -431,12 +591,16 @@ TouchpointVoiceMiniRail(call: call)
 - `session.contactID` isn't set when `start()` returns, because CallKit starts the call later.
   Read it from `onStateChange` once the call reaches `.connected`.
 - Your backend's `startVoiceContact` receives the call's `displayName` (your contact centre's name,
-  as CallKit shows it) and no attributes. Identify the customer from your own authentication.
+  as CallKit shows it, so don't send it as the customer's `DisplayName`) and the `attributes` you
+  pass to `TouchpointVoiceCall`, such as the screen the customer called from. Identify the customer
+  from your own authentication, not the attributes.
 - To start the call's contact yourself, pass `startContact`. It runs when CallKit has activated
   the audio session, where `startVoiceContact` would, and again on every `start()`, so Retry gets
   a fresh contact. Inside it, start the session with a request, a value or a closure, as for
   chat; the call shows its connecting state while that resolves, and "Call failed" with Retry if
-  it throws or returns without starting the session. Fetch new credentials each time:
+  it throws or returns without starting the session. The call's `attributes` and
+  `allowsScreenShare` are then yours to pass to your own `StartWebRTCContact` call. Fetch new
+  credentials each time:
 
   ```swift
   let call = TouchpointVoiceCall(session: voiceSession, transport: voice, displayName: "Example Bank",

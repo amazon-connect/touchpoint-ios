@@ -53,7 +53,7 @@ struct Rig {
     static let willResignActive = Notification.Name("test.willResignActive")
 
     static func make(permission: PermissionStatus = .granted, policy: PermissionPolicy = .never, backend: (any TouchpointBackend)? = nil,
-                     allowsScreenShare: Bool = false,
+                     allowsScreenShare: Bool = false, attributes: [String: String] = [:],
                      startContact: (@MainActor (TouchpointSession) async throws -> Void)? = nil) async throws -> Rig {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tp-vc-\(UUID().uuidString)")
         let store = try await ConversationStore(containerURL: dir, keychain: InMemoryKeychainStore())
@@ -66,7 +66,7 @@ struct Rig {
         let call = TouchpointVoiceCall(session: session, transport: transport, provider: sys, controller: sys, audioSession: audio,
                                        permissions: ScriptedMic(permission), permissionPolicy: policy,
                                        backgroundModes: ["audio"], displayName: "Acme Bank",
-                                       allowsScreenShare: allowsScreenShare, startContact: startContact,
+                                       allowsScreenShare: allowsScreenShare, attributes: attributes, startContact: startContact,
                                        notificationCenter: notifications, backgroundNotification: didEnterBackground,
                                        announce: { announced.value.append($0) })
         call.onStateChange = { states.value.append($0) }
@@ -489,6 +489,31 @@ struct VoiceCallStartContactTests {
         try? await Task.sleep(for: .milliseconds(50))
         #expect(errors.value.isEmpty, "\(errors.value)")
         #expect(rig.call.state == .connected)
+    }
+
+    @Test("The call's attributes reach the backend's voice request on every start; none by default")
+    func attributesReachTheBackend() async throws {
+        let backend = RecordingVoiceBackend()
+        let rig = try await Rig.make(backend: backend, attributes: ["screen": "accounts"])
+        try await rig.call.start()
+        let id = try await rig.systemStarts()
+        rig.meeting.started()
+        #expect(await eventuallyOnMain { rig.call.state == .connected })
+        #expect(await backend.requests.map(\.attributes) == [["screen": "accounts"]])
+        try await rig.call.end()
+        #expect(await rig.sys.performEnd(id))
+        #expect(await eventuallyOnMain { rig.session.state == .ended(.customerEnded) })
+        try await rig.call.start()                                    // a second call sends them again
+        _ = try await rig.systemStarts()
+        // The fake's join count already includes the first call, so wait for the second request itself.
+        #expect(await eventuallyOnMain { await backend.requests.count == 2 })
+        #expect(await backend.requests.map(\.attributes) == [["screen": "accounts"], ["screen": "accounts"]])
+
+        let plain = RecordingVoiceBackend()
+        let other = try await Rig.make(backend: plain)
+        try await other.call.start()
+        _ = try await other.systemStarts()
+        #expect(await plain.requests.map(\.attributes) == [[:]])
     }
 
     @Test("Without startContact the call starts through the backend, as before")
