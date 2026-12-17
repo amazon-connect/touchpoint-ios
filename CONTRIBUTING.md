@@ -72,9 +72,9 @@ GitHub provides additional documentation on
 ## Releasing
 
 Releases are git tags, which Swift Package Manager resolves. A tag is SemVer with no `v` prefix
-(`0.2.0`, `1.0.0-rc.1`) and equals `Touchpoint.version` in `Sources/TouchpointCore/Touchpoint.swift`.
-Before 1.0.0 a minor release may change the public API; a patch release never does. From 1.0.0,
-only a major release may.
+(`1.1.0`, `2.0.0-rc.1`) and equals `Touchpoint.version` in `Sources/TouchpointCore/Touchpoint.swift`.
+Only a major release may change or remove public API. A minor release may add to it, and a patch
+release never changes it.
 
 To release:
 
@@ -95,8 +95,8 @@ To release:
    The release workflow checks that the tag is on `main`, equals `Touchpoint.version`, has a dated
    changelog section and that `main`'s CI passed on it, and that any public API break since the
    previous release fits the version. It then publishes a GitHub release with that section as its
-   notes (a pre-release before 1.0.0). If the tag was pushed before `main`'s CI finished, re-run
-   the Release workflow once it has.
+   notes, marked as a pre-release when the tag has a suffix such as `1.1.0-rc.1`. If the tag was
+   pushed before `main`'s CI finished, re-run the Release workflow once it has.
 
 Swift Package Manager resolves a tag as soon as it's pushed, so tag only a green commit. Only
 maintainers and admins can create tags, nobody can move or delete one, and a published release
