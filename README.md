@@ -1,7 +1,5 @@
 # Amazon Connect Customer Touchpoint SDK for iOS
 
-**Status: pre-release.** The public API will change without notice until a 1.0 release is tagged.
-
 Native iOS SDK for Amazon Connect Customer Touchpoint: chat, outbound voice, and Live Sync, as
 separately linkable Swift packages so an app pays only for the modalities it uses.
 
@@ -27,8 +25,7 @@ Add the package with Swift Package Manager and depend on the products you use:
 
 ```swift
 dependencies: [
-    // Before 1.0.0 a minor release may change the API, so take patches only.
-    .package(url: "https://github.com/amazon-connect/touchpoint-ios", .upToNextMinor(from: "0.1.0")),
+    .package(url: "https://github.com/amazon-connect/touchpoint-ios", from: "1.0.0"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [

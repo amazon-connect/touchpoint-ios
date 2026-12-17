@@ -1,13 +1,16 @@
 # Changelog
 
 Notable changes to the Amazon Connect Customer Touchpoint SDK for iOS, newest first. Versions
-follow [Semantic Versioning](https://semver.org). Until 1.0.0, a minor release may change the
-public API; a patch release never does. Each release is a git tag equal to `Touchpoint.version`.
+follow [Semantic Versioning](https://semver.org): only a major release changes or removes public
+API, a minor release adds to it, and a patch release fixes bugs. Each release is a git tag equal to
+`Touchpoint.version`.
 
 Changes since the last release go under a `## [Unreleased]` heading at the top. How to release is
 in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-17
+
+First stable release. From this release, public API changes follow Semantic Versioning.
 
 ### Added
 

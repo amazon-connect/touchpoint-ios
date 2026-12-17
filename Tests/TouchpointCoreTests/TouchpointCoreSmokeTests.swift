@@ -5,7 +5,7 @@ import Testing
 struct TouchpointCoreSmokeTests {
     @Test("Module exposes a semantic version")
     func version() {
-        #expect(Touchpoint.version == "0.1.0")
+        #expect(Touchpoint.version == "1.0.0")
     }
 
     @Test("String catalog is bundled and resolves a key")
