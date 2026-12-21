@@ -26,6 +26,9 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     private let region: Region
     // Sign-in: off until the host configures it.
     private var authenticationEnabled = false
+    /// Bumped on every connect, disconnect and release, so a transcript read's late reply for an
+    /// earlier connection can be told apart.
+    private var generation: UInt64 = 0
 
     /// - Parameters:
     ///   - region: The Connect instance's region, e.g. `.caCentral1`.
@@ -86,6 +89,7 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     private var current: ChatDriverHandlers? { lock.withLock { handlers } }
 
     func connect(contactID: String, participantID: String, participantToken: String?) async throws {
+        lock.withLock { generation &+= 1 }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             // With a custom chat client there is no token; the vendor passes this one, empty, to the
             // host's `createParticipantConnection`, which knows the contact from its own session.
@@ -94,6 +98,7 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     }
 
     func disconnect() async throws {
+        lock.withLock { generation &+= 1 }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             session.disconnect { c.resume(with: $0) }
         }
@@ -104,6 +109,7 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
         // `websocketManager.disconnect`), leaving the participant on the contact so `resume()` can
         // reconnect with the stored token. Unlike `disconnect`, it issues no
         // `DisconnectParticipant`.
+        lock.withLock { generation &+= 1 }
         session.reset()
     }
 
@@ -217,17 +223,15 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     /// On an ordinary reconnect the vendor delivers missed events too; the transport ignores the copy.
     private func catchUpAuthentication() {
         guard lock.withLock({ authenticationEnabled }) else { return }
-        let provider = session.getConnectionDetailsProvider()
-        guard let token = provider.getConnectionDetails()?.getConnectionToken() else { return }
-        let contactID = provider.getChatDetails()?.contactId
+        guard let token = session.getConnectionDetailsProvider().getConnectionDetails()?.getConnectionToken() else { return }
+        let issuedIn = lock.withLock { generation }
         let request = GetTranscriptInput(connectionToken: token, maxResults: 15, scanDirection: .backward, sortOrder: .descending)
         client.getTranscript(getTranscriptArgs: request) { [weak self] result in
             // A reply for a connection that has since gone is dropped: the new connection reads for
-            // itself. A reconnect changes the token; a new contact changes the contact id, which the
-            // chat SDK records before the old token is replaced.
-            guard let self else { return }
-            let now = self.session.getConnectionDetailsProvider()
-            guard now.getConnectionDetails()?.getConnectionToken() == token, now.getChatDetails()?.contactId == contactID,
+            // itself. A reconnect changes the token; a new contact, or the end of this one, changes
+            // the generation, even while the chat SDK still holds the old token.
+            guard let self, self.lock.withLock({ self.generation }) == issuedIn,
+                  self.session.getConnectionDetailsProvider().getConnectionDetails()?.getConnectionToken() == token,
                   case .success(let response) = result,
                   let item = response.transcript?.first(where: { ConnectChatTransport.authenticationStatus(for: $0.contentType ?? "") != nil }),
                   let type = item.contentType else { return }

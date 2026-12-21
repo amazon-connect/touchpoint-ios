@@ -16,11 +16,10 @@ private let typing = "application/vnd.amazonaws.connect.event.typing"
 /// `ChatSessionProtocol` with only what the driver touches doing anything.
 private final class FakeVendorSession: ChatSessionProtocol, @unchecked Sendable {
     var connectionToken: String? = "ct-1"
-    var contactID: String? = "c1"
     private(set) var connects = 0
 
     func configure(config: GlobalConfig) {}
-    func getConnectionDetailsProvider() -> ConnectionDetailsProviderProtocol { Provider(token: connectionToken, contactID: contactID) }
+    func getConnectionDetailsProvider() -> ConnectionDetailsProviderProtocol { Provider(token: connectionToken) }
     func connect(chatDetails: ChatDetails, completion: @escaping (Result<Void, Error>) -> Void) { connects += 1; completion(.success(())) }
     func disconnect(completion: @escaping (Result<Void, Error>) -> Void) { completion(.success(())) }
     func suspendWebSocketConnection() {}
@@ -58,15 +57,12 @@ private final class FakeVendorSession: ChatSessionProtocol, @unchecked Sendable 
 
     private struct Provider: ConnectionDetailsProviderProtocol {
         let token: String?
-        let contactID: String?
         func updateChatDetails(newDetails: ChatDetails) {}
         func getConnectionDetails() -> ConnectionDetails? {
             token.map { ConnectionDetails(websocketUrl: "wss://example.invalid", connectionToken: $0, expiry: nil) }
         }
         func updateConnectionDetails(newDetails: ConnectionDetails) {}
-        func getChatDetails() -> ChatDetails? {
-            contactID.map { ChatDetails(contactId: $0, participantId: "p1", participantToken: "pt") }
-        }
+        func getChatDetails() -> ChatDetails? { nil }
         func isChatSessionActive() -> Bool { true }
         func setChatSessionState(isActive: Bool) {}
         func reset() {}
@@ -230,15 +226,19 @@ struct ConnectChatSessionDriverTests {
         #expect(received.calls == [.init(type: initiated, content: #"{"SessionId":"new"}"#, time: "2026-12-18T10:01:00.000Z")])
     }
 
-    @Test("A read's reply is dropped when the contact changed, even before the chat SDK replaced the old token")
+    @Test("A read's reply is dropped once its contact is released or ended, even while the chat SDK still holds the old token")
     func staleReplyAcrossContacts() async throws {
-        let (driver, session, client, received) = await make(); _ = driver
+        let (driver, session, client, received) = await make()
         client.transcript = [item(initiated, id: "a1", content: #"{"SessionId":"old"}"#, time: "2026-12-18T10:00:00.000Z")]
         client.holdsReplies = true
-        session.onConnectionEstablished?()          // read for contact c1
-        session.contactID = "c2"                    // ended and restarted; the token is still c1's
+        session.onConnectionEstablished?()          // read for the first contact
+        try await driver.release()                  // that contact is let go; the token stays "ct-1"
+        try await driver.connect(contactID: "c2", participantID: "p2", participantToken: "pt2")
         client.releaseHeld()
-        #expect(received.calls.isEmpty, "the old contact's sign-in reached the new one")
+        session.onConnectionEstablished?()          // another read, before any end
+        try await driver.disconnect()
+        client.releaseHeld()
+        #expect(received.calls.isEmpty, "an earlier connection's sign-in reached a later one")
     }
 
     @Test("A custom chat client with sign-in needs no extra conformance")
