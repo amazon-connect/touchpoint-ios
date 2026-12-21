@@ -72,6 +72,14 @@ struct AuthenticationState {
     var status: AuthenticationStatus?
     var sessionID: String?
     var initiatedAt: ContinuousClock.Instant?
+    /// Connect's time for the card's `initiated`, when known. A later event with an earlier time
+    /// belongs to an earlier sign-in, since Connect's other events carry no `SessionId`. Every
+    /// event Connect sends carries its `AbsoluteTime`; without one nothing is ordered, rather than
+    /// comparing the device's clock with Connect's.
+    var initiatedConnectTime: Date?
+    /// Connect's time for the newest outcome heard, card or no card. Sign-ins run one after
+    /// another, so an `initiated` older than an outcome has already ended.
+    var latestOutcomeConnectTime: Date?
     var expectedState: String?
     /// Sessions already carded, so the catch-up read's copy of an event is not a second card.
     var seenSessions: Set<String> = []
@@ -96,27 +104,53 @@ extension ConnectChatTransport {
         }
     }
 
-    func handleAuthenticationEvent(_ contentType: String, content: String?, absoluteTime: String?) {
+    func handleAuthenticationEvent(_ contentType: String, content: String?, absoluteTime: String?, readBack: Bool) {
         guard authentication != nil, let status = Self.authenticationStatus(for: contentType) else { return }
+        let connectTime = absoluteTime.flatMap(Self.date)
         if status == .prompt {
             let session = content.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }?["SessionId"] as? String
-            guard let session, !auth.seenSessions.contains(session) else { return }   // the catch-up's copy
+            guard let session else { return }
+            // The 60 s window runs from Connect's clock only for an event read back late, so the
+            // window is not reset. For one the chat SDK delivers it runs from receipt, as on web:
+            // Connect's time against the device clock would carry clock skew into the window.
+            let startedAt = readBack ? connectTime.map { now() - .milliseconds(Int(max(0, Date().timeIntervalSince($0)) * 1000)) } : nil
+            guard !auth.seenSessions.contains(session) else {
+                // Another copy (the chat SDK's and the transcript read's): no new card, but a read
+                // copy that says the window started earlier wins.
+                if session == auth.sessionID, let startedAt, let current = auth.initiatedAt, startedAt < current {
+                    auth.initiatedAt = startedAt
+                }
+                if session == auth.sessionID, auth.initiatedConnectTime == nil { auth.initiatedConnectTime = connectTime }
+                return
+            }
+            // An `initiated` Connect sent before the current card's began, or before an outcome
+            // already heard, is an earlier sign-in read back late: it is over, so it gets no card.
+            if let connectTime, connectTime < (auth.initiatedConnectTime ?? .distantPast)
+                || connectTime < (auth.latestOutcomeConnectTime ?? .distantPast) {
+                auth.seenSessions.insert(session)
+                return
+            }
             auth.seenSessions.insert(session)
             auth.cardID = UUID()
             auth.sessionID = session
             auth.expectedState = nil
-            // From Connect's clock when the event was read back late, so the window is not reset.
-            if let time = absoluteTime, let sent = Self.date(time) {
-                auth.initiatedAt = now() - .milliseconds(Int(max(0, Date().timeIntervalSince(sent)) * 1000))
-            } else {
-                auth.initiatedAt = now()
-            }
+            auth.initiatedAt = startedAt ?? now()
+            auth.initiatedConnectTime = connectTime
+            // A new card for each sign-in, even when the last one was also still asking, as web
+            // starts a fresh card on every `initiated` (`conversation.ts`).
+            auth.status = nil
             setAuthentication(.prompt)
             return
         }
         // Any other event ends this session; it updates the card even after a local terminal state,
         // as web's does, so Connect's own outcome has the last word.
+        if let connectTime, connectTime > (auth.latestOutcomeConnectTime ?? .distantPast) {
+            auth.latestOutcomeConnectTime = connectTime
+        }
         guard auth.cardID != nil else { return }
+        // Unless Connect sent it before this card's `initiated`: it ends an earlier sign-in, read
+        // back late. Both times are Connect's, so clock skew doesn't enter.
+        if let connectTime, let started = auth.initiatedConnectTime, connectTime < started { return }
         auth.sessionID = nil
         setAuthentication(status)
     }
@@ -194,31 +228,11 @@ extension ConnectChatTransport {
 
 // MARK: - Wire helpers (pure; used by the iOS driver)
 
-/// The sign-in frames on a participant websocket, which the vendor SDK drops.
-enum AuthenticationFrames {
-    struct Event: Equatable {
-        let contentType: String
-        let content: String?
-        let absoluteTime: String?
-    }
-
-    /// `{"topic":"aws/chat","content":"<frame JSON>"}` → the event, when it is a sign-in one.
-    static func event(fromFrame text: String) -> Event? {
-        guard let outer = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
-              outer["topic"] as? String == "aws/chat", let content = outer["content"] as? String,
-              let inner = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any],
-              let type = inner["ContentType"] as? String,
-              ConnectChatTransport.authenticationStatus(for: type) != nil else { return nil }
-        return Event(contentType: type, content: inner["Content"] as? String, absoluteTime: inner["AbsoluteTime"] as? String)
-    }
-}
-
 /// The Participant Service calls sign-in makes itself: `POST /participant/authentication-url` and
 /// `/participant/cancel-authentication` (web calls them the same way, `conversation.ts`
-/// `participantAuthRequest`), and the listen-only `/participant/connection`. The AWS SDK for Swift
-/// binds all three, but the chat SDK's `AWSClient` exposes none of them, and a client of our own
-/// would need the chat SDK's internal no-auth resolver. Each is one unsigned POST authorised by the
-/// `X-Amz-Bearer` token, as the SDKs send it.
+/// `participantAuthRequest`). The AWS SDK for Swift binds both, but the chat SDK's `AWSClient`
+/// exposes neither, and a client of our own would need the chat SDK's internal no-auth resolver.
+/// Each is one unsigned POST authorised by the `X-Amz-Bearer` token, as the SDKs send it.
 enum ParticipantRequest {
     static func make(endpoint: URL, path: String, bearerToken: String, body: some Encodable) throws -> URLRequest {
         guard endpoint.scheme?.lowercased() == "https", let url = URL(string: path, relativeTo: endpoint)?.absoluteURL else {
@@ -250,20 +264,6 @@ enum ParticipantRequest {
         guard isRegionName(region), !region.contains("-iso") else { return nil }
         let suffix = region.hasPrefix("cn-") ? "amazonaws.com.cn" : "amazonaws.com"
         return URL(string: "https://participant.connect.\(region).\(suffix)")
-    }
-
-    /// `CreateParticipantConnection` with `Type: ["WEBSOCKET"]` only: no connection credentials, so
-    /// the chat SDK's connection token is not rotated.
-    static let websocketOnlyConnection = ["Type": ["WEBSOCKET"]]
-
-    /// The socket URL from a `CreateParticipantConnection` reply (`Websocket.Url`). Must be `wss`.
-    static func websocketURL(fromConnectionReply data: Data) throws -> URL {
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let url = ((object["Websocket"] as? [String: Any])?["Url"] as? String).flatMap(URL.init(string:)),
-              url.scheme?.lowercased() == "wss" else {
-            throw TouchpointError.malformedPayload("participant connection reply")
-        }
-        return url
     }
 
     /// One session for these calls, refusing redirects: `URLSession` carries custom headers across a

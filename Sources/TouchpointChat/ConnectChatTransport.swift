@@ -31,7 +31,7 @@ public actor ConnectChatTransport: ContactTransport {
     /// the order the coordinator sees. (One detached `Task` per callback would not guarantee that.)
     private enum Inbound: Sendable {
         case connected, reestablished, broken, ended, item(RawTranscriptItem), receipt(ReceiptKind, String), typing(role: String)
-        case authentication(contentType: String, content: String?, absoluteTime: String?)
+        case authentication(contentType: String, content: String?, absoluteTime: String?, readBack: Bool)
     }
     private let inbox: AsyncStream<Inbound>
     private let inboxContinuation: AsyncStream<Inbound>.Continuation
@@ -162,7 +162,7 @@ public actor ConnectChatTransport: ContactTransport {
                 onItem: { inbox.yield(.item($0)) },
                 onReceipt: { inbox.yield(.receipt($0, $1)) },
                 onTyping: { inbox.yield(.typing(role: $0)) },
-                onAuthenticationEvent: { inbox.yield(.authentication(contentType: $0, content: $1, absoluteTime: $2)) }
+                onAuthenticationEvent: { inbox.yield(.authentication(contentType: $0, content: $1, absoluteTime: $2, readBack: $3)) }
             ))
             handlersInstalled = true
             let stream = self.inbox
@@ -287,7 +287,8 @@ public actor ConnectChatTransport: ContactTransport {
         switch inbound {
         case .connected: yield(.connected)
         case .reestablished: yield(.reestablished)
-        case .authentication(let contentType, let content, let time): handleAuthenticationEvent(contentType, content: content, absoluteTime: time)
+        case .authentication(let contentType, let content, let time, let readBack):
+            handleAuthenticationEvent(contentType, content: content, absoluteTime: time, readBack: readBack)
         case .broken: yield(.disconnected(error: nil))
         case .ended: yield(.contactEnded(.agentEnded))
         case .item(let item): await handle(item)

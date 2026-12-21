@@ -33,8 +33,8 @@ protocol ChatSessionDriving: Sendable {
     func attachmentDownloadURL(id: String) async throws -> URL
     /// `DescribeView`: resolve a `viewToken` into its view definition.
     func describeView(viewToken: String) async throws -> ConnectViewDefinition
-    /// Start hearing Connect's sign-in events, which the vendor SDK drops. Called once,
-    /// before `connect`, only when the host configured sign-in.
+    /// Start passing on Connect's sign-in events. Called once, before `connect`, only when the
+    /// host configured sign-in.
     func enableAuthenticationEvents() async
     /// `GetAuthenticationUrl` for the prompt's session.
     func authenticationURL(sessionID: String, redirectURI: URL) async throws -> URL
@@ -54,9 +54,10 @@ struct ChatDriverHandlers: Sendable {
     var onReceipt: @Sendable (ReceiptKind, String) -> Void
     /// Someone is typing; the argument is their Connect wire role (`CUSTOMER`, `AGENT`, …).
     var onTyping: @Sendable (String) -> Void
-    /// A sign-in event: its content type, its `Content` (the `SessionId` JSON for `initiated`), and
-    /// its `AbsoluteTime` when it came from the catch-up read rather than live.
-    var onAuthenticationEvent: @Sendable (_ contentType: String, _ content: String?, _ absoluteTime: String?) -> Void = { _, _, _ in }
+    /// A sign-in event: its content type, its `Content` (the `SessionId` JSON for `initiated`), its
+    /// `AbsoluteTime` (Connect's own time, when known), and whether it was read back from the
+    /// transcript rather than delivered by the chat SDK.
+    var onAuthenticationEvent: @Sendable (_ contentType: String, _ content: String?, _ absoluteTime: String?, _ readBack: Bool) -> Void = { _, _, _, _ in }
 }
 
 struct SentMessageAck: Sendable, Equatable {

@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.iOS(.v17)],
     dependencies: [
         .package(name: "Touchpoint", path: "../../../.."),
-        .package(url: "https://github.com/amazon-connect/amazon-connect-chat-ios", from: "3.0.0"),
+        .package(url: "https://github.com/amazon-connect/amazon-connect-chat-ios", from: "3.0.1"),
     ],
     targets: [
         .target(name: "App", dependencies: [

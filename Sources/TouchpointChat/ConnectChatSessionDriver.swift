@@ -26,14 +26,17 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     private let region: Region
     // Sign-in: off until the host configures it.
     private var authenticationEnabled = false
-    private var participantToken: String?
-    private let listener = AuthenticationEventListener()
+    /// Bumped on every connect, disconnect and release, so a transcript read's late reply for an
+    /// earlier connection can be told apart.
+    private var generation: UInt64 = 0
 
     /// - Parameters:
     ///   - region: The Connect instance's region, e.g. `.caCentral1`.
     ///   - customChatClient: The host's own Participant Service client (web's `customChatClient`).
     ///     Handed to the vendor SDK as `GlobalConfig.customAWSClient`, and used for every call this
-    ///     driver makes directly, so nothing of ours goes round it.
+    ///     driver makes through an `AWSClient`. Sign-in's `GetAuthenticationUrl` and
+    ///     `CancelParticipantAuthentication` are the exception: the client has no methods for them,
+    ///     so they go straight to the Participant Service with the connection token.
     init(region: Region, session: any ChatSessionProtocol = ChatSession.shared, client: AWSClient = .shared,
          customChatClient: AWSClient? = nil) {
         self.session = session
@@ -48,12 +51,29 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
 
     func setHandlers(_ handlers: ChatDriverHandlers) async {
         lock.withLock { self.handlers = handlers }
-        // The sign-in listener follows the vendor's connection: (re)opened with it, stopped with it.
-        session.onConnectionEstablished = { [weak self] in self?.startListening(); self?.current?.onConnected() }
-        session.onConnectionReEstablished = { [weak self] in self?.startListening(); self?.current?.onReestablished() }
+        // Sign-in events: the vendor's own callback (chat SDK 3.0.1), plus a transcript read on every
+        // (re)connect for what it doesn't deliver (see `catchUpAuthentication`).
+        // The connection first, then the read, so a client that answers at once can't put a sign-in
+        // event ahead of the contact.
+        session.onConnectionEstablished = { [weak self] in self?.current?.onConnected(); self?.catchUpAuthentication() }
+        session.onConnectionReEstablished = { [weak self] in self?.current?.onReestablished(); self?.catchUpAuthentication() }
         session.onConnectionBroken = { [weak self] in self?.current?.onConnectionBroken() }
         session.onDeepHeartbeatFailure = { [weak self] in self?.current?.onConnectionBroken() }
-        session.onChatEnded = { [weak self] in self?.listener.stop(); self?.current?.onChatEnded() }
+        session.onChatEnded = { [weak self] in
+            guard let self else { return }
+            self.lock.withLock { self.generation &+= 1 }   // a read still in flight is for a chat that has ended
+            self.current?.onChatEnded()
+        }
+        // Connect's time goes with the chat SDK's events for ordering only: the transport runs the
+        // 60 s window from when the device heard one, as on web. When the transcript read later
+        // returns the same event, the transport moves the window back to Connect's time, so a
+        // device clock that runs ahead of Connect's shortens the window by the difference.
+        // The vendor maps only the content types it names, so web's `authentication.success`
+        // alias reaches the transport through the transcript read alone.
+        session.onAuthenticationEvent = { [weak self] event in
+            guard let self, let event, self.lock.withLock({ self.authenticationEnabled }) else { return }
+            self.current?.onAuthenticationEvent(event.contentType, event.text, event.timeStamp.isEmpty ? nil : event.timeStamp, false)
+        }
         session.onMessageReceived = { [weak self] item in
             guard let self, let raw = Self.raw(item) else { return }
             self.current?.onItem(raw)
@@ -75,7 +95,7 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     private var current: ChatDriverHandlers? { lock.withLock { handlers } }
 
     func connect(contactID: String, participantID: String, participantToken: String?) async throws {
-        lock.withLock { self.participantToken = participantToken }
+        lock.withLock { generation &+= 1 }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             // With a custom chat client there is no token; the vendor passes this one, empty, to the
             // host's `createParticipantConnection`, which knows the contact from its own session.
@@ -84,7 +104,7 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     }
 
     func disconnect() async throws {
-        listener.stop()
+        lock.withLock { generation &+= 1 }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             session.disconnect { c.resume(with: $0) }
         }
@@ -95,7 +115,7 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
         // `websocketManager.disconnect`), leaving the participant on the contact so `resume()` can
         // reconnect with the stored token. Unlike `disconnect`, it issues no
         // `DisconnectParticipant`.
-        listener.stop()
+        lock.withLock { generation &+= 1 }
         session.reset()
     }
 
@@ -197,50 +217,33 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
         lock.withLock { authenticationEnabled = true }
     }
 
-    private func startListening() {
-        let (enabled, token) = lock.withLock { (authenticationEnabled, participantToken) }
-        guard enabled else { return }
-        let websocketURL: @Sendable () async throws -> URL
-        if client is TouchpointSignInSocketProviding {
-            // A custom chat client: its backend mints the listen-only connection, so the
-            // participant token stays off the device here too.
-            websocketURL = { [weak self] in
-                guard let provider = self?.client as? TouchpointSignInSocketProviding else {
-                    throw TouchpointError.transportFailure("chat ended")
-                }
-                return try await provider.signInEventsWebSocketURL()
-            }
-        } else if let token {
-            let region = region
-            websocketURL = { try await Self.websocketURL(participantToken: token, region: region) }
-        } else {
-            return   // a custom client without the socket hook: `live` refuses that with sign-in on
-        }
-        listener.start(
-            websocketURL: websocketURL,
-            onOpen: { [weak self] in self?.catchUpAuthentication() },
-            onEvent: { [weak self] event in self?.current?.onAuthenticationEvent(event.contentType, event.content, nil) })
-    }
-
-    /// Our own `CreateParticipantConnection`, not the vendor's: its `createParticipantConnection`
-    /// asks for a connection token too, which would rotate the one the chat session holds.
-    private static func websocketURL(participantToken: String, region: Region) async throws -> URL {
-        let data = try await post("/participant/connection", ParticipantRequest.websocketOnlyConnection,
-                                  bearerToken: participantToken, region: region)
-        return try ParticipantRequest.websocketURL(fromConnectionReply: data)
-    }
-
-    /// Anything the listener missed while it was down (the app backgrounded, a reconnect): the
-    /// newest sign-in item in the transcript, read through the vendor's own `AWSClient`, with its
-    /// time so Connect's 60 s window is not reset.
+    /// The newest sign-in item in the transcript, read through the vendor's own `AWSClient` on every
+    /// (re)connect, with its time, so Connect's 60 s window doesn't restart for an event read back
+    /// late (the transport keeps the earlier start when it already has the event). The vendor's
+    /// callback misses events in these cases, and this read is then the only way they arrive:
+    /// - events already in the transcript when a chat is resumed, after a relaunch for example,
+    ///   which the vendor loads as past-session and doesn't report;
+    /// - a reconnect the vendor reports as a fresh connection, which skips its own catch-up;
+    /// - a reconnect before the vendor has any transcript item, or with an upload placeholder as
+    ///   its newest, where its catch-up finds nothing.
+    /// On an ordinary reconnect the vendor delivers missed events too; the transport ignores the copy.
     private func catchUpAuthentication() {
+        guard lock.withLock({ authenticationEnabled }) else { return }
+        // The generation first: a connect landing between the two reads then can't tag this
+        // connection's token with the next one's generation.
+        let issuedIn = lock.withLock { generation }
         guard let token = session.getConnectionDetailsProvider().getConnectionDetails()?.getConnectionToken() else { return }
         let request = GetTranscriptInput(connectionToken: token, maxResults: 15, scanDirection: .backward, sortOrder: .descending)
         client.getTranscript(getTranscriptArgs: request) { [weak self] result in
-            guard case .success(let response) = result,
+            // A reply for a connection that has since gone is dropped: the new connection reads for
+            // itself. A reconnect changes the token; a new contact, or the end of this one, changes
+            // the generation, even while the chat SDK still holds the old token.
+            guard let self, self.lock.withLock({ self.generation }) == issuedIn,
+                  self.session.getConnectionDetailsProvider().getConnectionDetails()?.getConnectionToken() == token,
+                  case .success(let response) = result,
                   let item = response.transcript?.first(where: { ConnectChatTransport.authenticationStatus(for: $0.contentType ?? "") != nil }),
                   let type = item.contentType else { return }
-            self?.current?.onAuthenticationEvent(type, item.content, item.absoluteTime)
+            self.current?.onAuthenticationEvent(type, item.content, item.absoluteTime, true)
         }
     }
 
@@ -327,7 +330,7 @@ public extension ConnectChatTransport {
         ConnectChatTransport(driver: ConnectChatSessionDriver(region: region), authentication: authentication)
     }
 
-    /// The same, with every Participant Service call routed through the host's own backend — web's
+    /// The same, with the chat's Participant Service calls routed through the host's own backend — web's
     /// `customChatClient` (`connect/conversation.ts`). Subclass the chat SDK's `AWSClient` (the
     /// iOS counterpart of chatjs's `ChatClient`, which web re-exports; from chat SDK 3.0 its
     /// methods take and return the AWS SDK for Swift's ConnectParticipant types) and override what
@@ -338,19 +341,16 @@ public extension ConnectChatTransport {
     /// What still reaches the device: `createParticipantConnection` must return a websocket URL and
     /// a connection token, because the chat SDK opens the socket itself — as chatjs does on web.
     ///
-    /// Sign-in (`authentication`) also needs a second, listen-only socket for Connect's sign-in
-    /// events, which the chat SDK drops. Without a participant token the SDK cannot mint it, so the
-    /// client must also conform to ``TouchpointSignInSocketProviding``; this throws
-    /// `invalidConfiguration` if it does not. **iOS addition:** web hears those events on its one
-    /// socket and needs no such hook.
+    /// Sign-in (`authentication`) hears Connect's sign-in events on the chat SDK's own socket and
+    /// reads missed ones back with `getTranscript`, so it needs nothing more from the client. Its
+    /// `GetAuthenticationUrl` and `CancelParticipantAuthentication` calls don't go through the
+    /// client: they go from the device to the Participant Service with the connection token, as
+    /// the client has no methods for them. This no longer throws; it keeps `throws` so existing
+    /// call sites compile unchanged.
     static func live(region: Region, authentication: ChatAuthentication? = nil,
                      customChatClient: AWSClient) throws -> ConnectChatTransport {
-        if authentication != nil, !(customChatClient is TouchpointSignInSocketProviding) {
-            throw TouchpointError.invalidConfiguration(
-                "sign-in with a custom chat client needs it to conform to TouchpointSignInSocketProviding")
-        }
-        return ConnectChatTransport(driver: ConnectChatSessionDriver(region: region, customChatClient: customChatClient),
-                                    authentication: authentication, usesCustomChatClient: true)
+        ConnectChatTransport(driver: ConnectChatSessionDriver(region: region, customChatClient: customChatClient),
+                             authentication: authentication, usesCustomChatClient: true)
     }
 
     /// The same, from a region name such as `"ca-central-1"`, so a host does not import the vendor
@@ -369,10 +369,10 @@ public extension ConnectChatTransport {
     }
 }
 
-/// A custom chat client that can also mint the listen-only socket sign-in needs:
-/// `CreateParticipantConnection` with `Type: ["WEBSOCKET"]` only — no connection credentials, so
-/// the session's connection token is not rotated — returning the socket URL. The host's backend
-/// makes the call with the participant token it holds.
+/// Formerly the hook through which a custom chat client minted a second, listen-only socket for
+/// Connect's sign-in events. The SDK no longer opens that socket and never calls this; a custom
+/// chat client doesn't need to adopt it for sign-in.
+@available(*, deprecated, message: "Sign-in no longer opens a second socket, and the SDK doesn't call this. Remove the conformance.")
 public protocol TouchpointSignInSocketProviding: AnyObject {
     func signInEventsWebSocketURL() async throws -> URL
 }

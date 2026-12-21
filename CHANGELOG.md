@@ -8,6 +8,33 @@ API, a minor release adds to it, and a patch release fixes bugs. Each release is
 Changes since the last release go under a `## [Unreleased]` heading at the top. How to release is
 in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
+## [Unreleased]
+
+### Changed
+
+- `TouchpointChat`: sign-in (Connect's Authenticate Customer block) hears its events on the chat
+  SDK's own connection, and no longer opens a second, listen-only connection for them. The chat
+  SDK floor is now 3.0.1, the first release that delivers those events. Events that are already in
+  the transcript when a chat is resumed are still read back, so a pending sign-in card returns
+  after a relaunch.
+- `TouchpointChat`: `ConnectChatTransport.live(…, customChatClient:)` with `authentication` no
+  longer requires the client to adopt `TouchpointSignInSocketProviding`, and no longer throws
+  for one that doesn't. The backend route behind its `signInEventsWebSocketURL()` can be retired.
+
+### Deprecated
+
+- `TouchpointChat`: `TouchpointSignInSocketProviding`. The SDK no longer calls it; remove the
+  conformance.
+
+### Fixed
+
+- `TouchpointChat`: a sign-in event read back late from an earlier sign-in no longer lands on a
+  newer sign-in card. Connect's outcome events carry no session id, so the SDK compares Connect's
+  own times: an outcome or a sign-in prompt sent before the card's sign-in began is ignored, and so
+  is a prompt read back after its own outcome has arrived.
+- `TouchpointChat`: a second sign-in that starts while the first card still asks shows its own
+  card. Before, the transport moved to the new sign-in but the transcript kept the old card.
+
 ## [1.0.0] - 2026-12-17
 
 First stable release. From this release, public API changes follow Semantic Versioning.
