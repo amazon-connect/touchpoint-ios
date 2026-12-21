@@ -60,8 +60,10 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
         session.onConnectionBroken = { [weak self] in self?.current?.onConnectionBroken() }
         session.onDeepHeartbeatFailure = { [weak self] in self?.current?.onConnectionBroken() }
         session.onChatEnded = { [weak self] in self?.current?.onChatEnded() }
-        // No time for a live event: the 60 s window then runs from when the device heard it, as on
-        // web. Connect's time against the device clock would carry any clock skew into the window.
+        // No time for the chat SDK's events: the 60 s window then runs from when the device heard
+        // one, as on web. When the transcript read later returns the same event with Connect's
+        // earlier time, the transport moves the window back, so a device clock that runs ahead of
+        // Connect's shortens the window by the difference.
         // The vendor maps only the content types it names, so web's `authentication.success`
         // alias reaches the transport through the transcript read alone.
         session.onAuthenticationEvent = { [weak self] event in
@@ -223,8 +225,10 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     /// On an ordinary reconnect the vendor delivers missed events too; the transport ignores the copy.
     private func catchUpAuthentication() {
         guard lock.withLock({ authenticationEnabled }) else { return }
-        guard let token = session.getConnectionDetailsProvider().getConnectionDetails()?.getConnectionToken() else { return }
+        // The generation first: a connect landing between the two reads then can't tag this
+        // connection's token with the next one's generation.
         let issuedIn = lock.withLock { generation }
+        guard let token = session.getConnectionDetailsProvider().getConnectionDetails()?.getConnectionToken() else { return }
         let request = GetTranscriptInput(connectionToken: token, maxResults: 15, scanDirection: .backward, sortOrder: .descending)
         client.getTranscript(getTranscriptArgs: request) { [weak self] result in
             // A reply for a connection that has since gone is dropped: the new connection reads for
@@ -322,7 +326,7 @@ public extension ConnectChatTransport {
         ConnectChatTransport(driver: ConnectChatSessionDriver(region: region), authentication: authentication)
     }
 
-    /// The same, with every Participant Service call routed through the host's own backend — web's
+    /// The same, with the chat's Participant Service calls routed through the host's own backend — web's
     /// `customChatClient` (`connect/conversation.ts`). Subclass the chat SDK's `AWSClient` (the
     /// iOS counterpart of chatjs's `ChatClient`, which web re-exports; from chat SDK 3.0 its
     /// methods take and return the AWS SDK for Swift's ConnectParticipant types) and override what

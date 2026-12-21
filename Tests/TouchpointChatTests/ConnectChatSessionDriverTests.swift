@@ -136,8 +136,8 @@ struct ConnectChatSessionDriverTests {
     func forwardsVendorCallback() async throws {
         let (driver, session, _, received) = await make(); _ = driver
         let callback = try #require(session.onAuthenticationEvent, "the driver did not take the vendor's sign-in callback")
-        // Connect's time 70 s before the device's: passed on, it would expire the card at once on a
-        // device whose clock runs ahead. The window runs from when the device heard it, as on web.
+        // A time 70 s old: the driver passes none for the chat SDK's events, so the window runs
+        // from when the device heard it, as on web.
         let skewed = Date().addingTimeInterval(-70).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
         callback(vendorEvent(initiated, text: #"{"SessionId":"s-1"}"#, time: skewed))
         callback(vendorEvent(succeeded, text: nil, time: "2026-12-18T10:00:20.000Z", id: "e-2"))
@@ -232,7 +232,8 @@ struct ConnectChatSessionDriverTests {
         client.transcript = [item(initiated, id: "a1", content: #"{"SessionId":"old"}"#, time: "2026-12-18T10:00:00.000Z")]
         client.holdsReplies = true
         session.onConnectionEstablished?()          // read for the first contact
-        try await driver.release()                  // that contact is let go; the token stays "ct-1"
+        try await driver.release()                  // that contact is let go (the fake keeps "ct-1";
+                                                    // the chat SDK keeps it only across a disconnect)
         try await driver.connect(contactID: "c2", participantID: "p2", participantToken: "pt2")
         client.releaseHeld()
         session.onConnectionEstablished?()          // another read, before any end

@@ -25,14 +25,14 @@ implements `TouchpointBackend`: it authenticates your user, calls `StartChatCont
 - **Allow-list outbound destinations.** If your backend places outbound calls for the app, dial
   only numbers you have verified belong to the user.
 - **Keeping the participant token off the device (optional).** Pass a custom chat client to
-  `ConnectChatTransport.live(…, customChatClient:)` to route every Participant Service call
+  `ConnectChatTransport.live(…, customChatClient:)` to route the chat's Participant Service calls
   through your backend, as web's `customChatClient` does. Your `startChatContact` may then
   return no participant token. The connection token and socket URL still reach the device,
   because the chat SDK opens the socket itself. Sign-in needs nothing more from the client: its
   events arrive on that socket. Its two calls, `GetAuthenticationUrl` and
   `CancelParticipantAuthentication`, don't go through the client: the device sends them to the
-  Participant Service with the connection token. From chat SDK 3.0, the client's methods use the AWS SDK for
-  Swift's types. The chat SDK's migration guide covers the change.
+  Participant Service with the connection token. From chat SDK 3.0, the client's methods use the
+  AWS SDK for Swift's types. The chat SDK's migration guide covers the change.
 
 ## Debug-only pieces
 
