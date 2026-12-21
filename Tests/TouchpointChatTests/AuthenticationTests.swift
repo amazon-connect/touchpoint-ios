@@ -325,6 +325,24 @@ struct AuthenticationTransportTests {
         #expect(await d.authURLRequests.map(\.sessionID) == ["s-2"])
     }
 
+    @Test("A sign-in whose outcome arrived before any card, read back afterwards, gets no card")
+    func outcomeBeforeCardThenReadBack() async throws {
+        let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
+        @Sendable func at(_ seconds: Double) -> String {
+            Date().addingTimeInterval(seconds).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+        }
+        let t1 = at(-20), t2 = at(-10)
+        // On a resume: s-1's initiated is only in the transcript; its outcome arrives live first.
+        await d.fire { $0.onAuthenticationEvent(event("timeout"), nil, t2, false) }
+        await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-1"}"#, t1, true) }
+        try await Task.sleep(for: .milliseconds(150))
+        let early = await events.statuses
+        #expect(early.isEmpty, "a finished sign-in got a card: \(early)")
+        // A later sign-in still gets one.
+        await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-2"}"#, at(0), false) }
+        #expect(await waitUntil { await events.statuses == [.prompt] })
+    }
+
     @Test("Outcomes with no time, or at the card's own time, apply; a read copy fills in a card's missing time")
     func orderingEdges() async throws {
         @Sendable func at(_ seconds: Double) -> String {

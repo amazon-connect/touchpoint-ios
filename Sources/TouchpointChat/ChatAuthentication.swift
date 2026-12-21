@@ -73,8 +73,13 @@ struct AuthenticationState {
     var sessionID: String?
     var initiatedAt: ContinuousClock.Instant?
     /// Connect's time for the card's `initiated`, when known. A later event with an earlier time
-    /// belongs to an earlier sign-in, since Connect's other events carry no `SessionId`.
+    /// belongs to an earlier sign-in, since Connect's other events carry no `SessionId`. Every
+    /// event Connect sends carries its `AbsoluteTime`; without one nothing is ordered, rather than
+    /// comparing the device's clock with Connect's.
     var initiatedConnectTime: Date?
+    /// Connect's time for the newest outcome heard, card or no card. Sign-ins run one after
+    /// another, so an `initiated` older than an outcome has already ended.
+    var latestOutcomeConnectTime: Date?
     var expectedState: String?
     /// Sessions already carded, so the catch-up read's copy of an event is not a second card.
     var seenSessions: Set<String> = []
@@ -118,9 +123,10 @@ extension ConnectChatTransport {
                 if session == auth.sessionID, auth.initiatedConnectTime == nil { auth.initiatedConnectTime = connectTime }
                 return
             }
-            // An `initiated` Connect sent before the current card's began is an earlier sign-in
-            // read back late: it is over, so it gets no card.
-            if let connectTime, let started = auth.initiatedConnectTime, connectTime < started {
+            // An `initiated` Connect sent before the current card's began, or before an outcome
+            // already heard, is an earlier sign-in read back late: it is over, so it gets no card.
+            if let connectTime, connectTime < (auth.initiatedConnectTime ?? .distantPast)
+                || connectTime < (auth.latestOutcomeConnectTime ?? .distantPast) {
                 auth.seenSessions.insert(session)
                 return
             }
@@ -138,6 +144,9 @@ extension ConnectChatTransport {
         }
         // Any other event ends this session; it updates the card even after a local terminal state,
         // as web's does, so Connect's own outcome has the last word.
+        if let connectTime, connectTime > (auth.latestOutcomeConnectTime ?? .distantPast) {
+            auth.latestOutcomeConnectTime = connectTime
+        }
         guard auth.cardID != nil else { return }
         // Unless Connect sent it before this card's `initiated`: it ends an earlier sign-in, read
         // back late. Both times are Connect's, so clock skew doesn't enter.
