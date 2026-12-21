@@ -50,7 +50,7 @@ $(tail -5 "$SCRATCH/$1.log")"
     grep -q "$4" "$SCRATCH/$1.log" || fail "$1: the message does not show the required floor $4"
     echo "check-competing-pins: $1 rejected — message names $2, the pin $3 and the floor $4"
 }
-expect_conflict conflicting       amazon-connect-chat-ios 2.0.0  "$CONNECT_FLOOR"
+expect_conflict conflicting       amazon-connect-chat-ios 3.0.0  "$CONNECT_FLOOR"
 expect_conflict conflicting-aws   aws-sdk-swift           1.6.0  "$AWS_FLOOR"
 expect_conflict conflicting-chime amazon-chime-sdk-ios-no-video-codecs-spm 0.26.0 "$CHIME_FLOOR"
 

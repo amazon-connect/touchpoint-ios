@@ -29,7 +29,9 @@ implements `TouchpointBackend`: it authenticates your user, calls `StartChatCont
   through your backend, as web's `customChatClient` does. Your `startChatContact` may then
   return no participant token. The connection token and socket URL still reach the device,
   because the chat SDK opens the socket itself. Sign-in needs nothing more from the client: its
-  events arrive on that socket. From chat SDK 3.0, the client's methods use the AWS SDK for
+  events arrive on that socket. Its two calls, `GetAuthenticationUrl` and
+  `CancelParticipantAuthentication`, don't go through the client: the device sends them to the
+  Participant Service with the connection token. From chat SDK 3.0, the client's methods use the AWS SDK for
   Swift's types. The chat SDK's migration guide covers the change.
 
 ## Debug-only pieces

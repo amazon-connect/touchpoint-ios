@@ -19,7 +19,7 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   after a relaunch.
 - `TouchpointChat`: `ConnectChatTransport.live(…, customChatClient:)` with `authentication` no
   longer requires the client to adopt `TouchpointSignInSocketProviding`, and no longer throws
-  for one that doesn't.
+  for one that doesn't. The backend route behind its `signInEventsWebSocketURL()` can be retired.
 
 ### Deprecated
 

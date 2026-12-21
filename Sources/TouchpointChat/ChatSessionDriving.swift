@@ -55,7 +55,8 @@ struct ChatDriverHandlers: Sendable {
     /// Someone is typing; the argument is their Connect wire role (`CUSTOMER`, `AGENT`, …).
     var onTyping: @Sendable (String) -> Void
     /// A sign-in event: its content type, its `Content` (the `SessionId` JSON for `initiated`), and
-    /// its `AbsoluteTime`, Connect's own time for it, when known.
+    /// its `AbsoluteTime`: Connect's own time, for an event read back from the transcript; `nil` for
+    /// one the chat SDK delivers.
     var onAuthenticationEvent: @Sendable (_ contentType: String, _ content: String?, _ absoluteTime: String?) -> Void = { _, _, _ in }
 }
 

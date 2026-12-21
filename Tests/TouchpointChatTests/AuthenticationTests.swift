@@ -246,6 +246,33 @@ struct AuthenticationTransportTests {
         #expect(Set(await events.cardIDs).count == 1)
     }
 
+    @Test("The chat SDK's copy has no time; the read's later copy with Connect's earlier time moves the window back")
+    func earlierCopyMovesWindow() async throws {
+        let (t, d, events, pump, clock) = try await connected(); defer { pump.cancel() }
+        await prompt(d, session: "s-1")             // the chat SDK's copy: the window starts now
+        _ = await waitUntil { await events.statuses == [.prompt] }
+        let fiftyAgo = Date().addingTimeInterval(-50).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+        await prompt(d, session: "s-1", time: fiftyAgo)   // the read's copy: Connect sent it 50 s ago
+        try await Task.sleep(for: .milliseconds(200))   // the copy changes no status to wait on
+        clock.advance(.seconds(15))
+        await #expect(throws: TouchpointError.self) { _ = try await t.beginAuthentication() }
+        #expect(await waitUntil { await events.statuses == [.prompt, .expired] })
+        #expect(Set(await events.cardIDs).count == 1)
+    }
+
+    @Test("A later copy with a later time doesn't move the window forward")
+    func laterCopyKeepsWindow() async throws {
+        let (t, d, events, pump, clock) = try await connected(); defer { pump.cancel() }
+        let fiftyAgo = Date().addingTimeInterval(-50).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+        await prompt(d, session: "s-1", time: fiftyAgo)
+        _ = await waitUntil { await events.statuses == [.prompt] }
+        await prompt(d, session: "s-1")             // no time: must not restart the window
+        try await Task.sleep(for: .milliseconds(200))   // the copy changes no status to wait on
+        clock.advance(.seconds(15))
+        await #expect(throws: TouchpointError.self) { _ = try await t.beginAuthentication() }
+        #expect(await waitUntil { await events.statuses == [.prompt, .expired] })
+    }
+
     @Test("Catch-up: an initiated read back with its time counts the 60 s from Connect's clock")
     func catchUpTime() async throws {
         let (t, d, events, pump, _) = try await connected(); defer { pump.cancel() }

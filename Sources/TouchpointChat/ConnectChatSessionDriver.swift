@@ -31,7 +31,9 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     ///   - region: The Connect instance's region, e.g. `.caCentral1`.
     ///   - customChatClient: The host's own Participant Service client (web's `customChatClient`).
     ///     Handed to the vendor SDK as `GlobalConfig.customAWSClient`, and used for every call this
-    ///     driver makes directly, so nothing of ours goes round it.
+    ///     driver makes through an `AWSClient`. Sign-in's `GetAuthenticationUrl` and
+    ///     `CancelParticipantAuthentication` are the exception: the client has no methods for them,
+    ///     so they go straight to the Participant Service with the connection token.
     init(region: Region, session: any ChatSessionProtocol = ChatSession.shared, client: AWSClient = .shared,
          customChatClient: AWSClient? = nil) {
         self.session = session
@@ -48,8 +50,10 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
         lock.withLock { self.handlers = handlers }
         // Sign-in events: the vendor's own callback (chat SDK 3.0.1), plus a transcript read on every
         // (re)connect for what it doesn't deliver (see `catchUpAuthentication`).
-        session.onConnectionEstablished = { [weak self] in self?.catchUpAuthentication(); self?.current?.onConnected() }
-        session.onConnectionReEstablished = { [weak self] in self?.catchUpAuthentication(); self?.current?.onReestablished() }
+        // The connection first, then the read, so a client that answers at once can't put a sign-in
+        // event ahead of the contact.
+        session.onConnectionEstablished = { [weak self] in self?.current?.onConnected(); self?.catchUpAuthentication() }
+        session.onConnectionReEstablished = { [weak self] in self?.current?.onReestablished(); self?.catchUpAuthentication() }
         session.onConnectionBroken = { [weak self] in self?.current?.onConnectionBroken() }
         session.onDeepHeartbeatFailure = { [weak self] in self?.current?.onConnectionBroken() }
         session.onChatEnded = { [weak self] in self?.current?.onChatEnded() }
@@ -202,8 +206,9 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     }
 
     /// The newest sign-in item in the transcript, read through the vendor's own `AWSClient` on every
-    /// (re)connect, with its time so Connect's 60 s window is not reset. The vendor's callback
-    /// misses events in these cases, and this read is then the only way they arrive:
+    /// (re)connect, with its time, so Connect's 60 s window doesn't restart for an event read back
+    /// late (the transport keeps the earlier start when it already has the event). The vendor's
+    /// callback misses events in these cases, and this read is then the only way they arrive:
     /// - events already in the transcript when a chat is resumed, after a relaunch for example,
     ///   which the vendor loads as past-session and doesn't report;
     /// - a reconnect the vendor reports as a fresh connection, which skips its own catch-up;
@@ -212,12 +217,17 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
     /// On an ordinary reconnect the vendor delivers missed events too; the transport ignores the copy.
     private func catchUpAuthentication() {
         guard lock.withLock({ authenticationEnabled }) else { return }
-        guard let token = session.getConnectionDetailsProvider().getConnectionDetails()?.getConnectionToken() else { return }
+        let provider = session.getConnectionDetailsProvider()
+        guard let token = provider.getConnectionDetails()?.getConnectionToken() else { return }
+        let contactID = provider.getChatDetails()?.contactId
         let request = GetTranscriptInput(connectionToken: token, maxResults: 15, scanDirection: .backward, sortOrder: .descending)
         client.getTranscript(getTranscriptArgs: request) { [weak self] result in
-            // A reply for a connection that has since gone (a new contact, a reconnect with a fresh
-            // token) is dropped: the new connection reads for itself.
-            guard let self, self.session.getConnectionDetailsProvider().getConnectionDetails()?.getConnectionToken() == token,
+            // A reply for a connection that has since gone is dropped: the new connection reads for
+            // itself. A reconnect changes the token; a new contact changes the contact id, which the
+            // chat SDK records before the old token is replaced.
+            guard let self else { return }
+            let now = self.session.getConnectionDetailsProvider()
+            guard now.getConnectionDetails()?.getConnectionToken() == token, now.getChatDetails()?.contactId == contactID,
                   case .success(let response) = result,
                   let item = response.transcript?.first(where: { ConnectChatTransport.authenticationStatus(for: $0.contentType ?? "") != nil }),
                   let type = item.contentType else { return }
@@ -320,12 +330,15 @@ public extension ConnectChatTransport {
     /// a connection token, because the chat SDK opens the socket itself — as chatjs does on web.
     ///
     /// Sign-in (`authentication`) hears Connect's sign-in events on the chat SDK's own socket and
-    /// reads missed ones back with `getTranscript`, so it needs nothing more from the client. This
-    /// no longer throws; it keeps `throws` so existing call sites compile unchanged.
+    /// reads missed ones back with `getTranscript`, so it needs nothing more from the client. Its
+    /// `GetAuthenticationUrl` and `CancelParticipantAuthentication` calls don't go through the
+    /// client: they go from the device to the Participant Service with the connection token, as
+    /// the client has no methods for them. This no longer throws; it keeps `throws` so existing
+    /// call sites compile unchanged.
     static func live(region: Region, authentication: ChatAuthentication? = nil,
                      customChatClient: AWSClient) throws -> ConnectChatTransport {
         ConnectChatTransport(driver: ConnectChatSessionDriver(region: region, customChatClient: customChatClient),
-                                    authentication: authentication, usesCustomChatClient: true)
+                             authentication: authentication, usesCustomChatClient: true)
     }
 
     /// The same, from a region name such as `"ca-central-1"`, so a host does not import the vendor

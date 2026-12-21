@@ -100,17 +100,22 @@ extension ConnectChatTransport {
         guard authentication != nil, let status = Self.authenticationStatus(for: contentType) else { return }
         if status == .prompt {
             let session = content.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }?["SessionId"] as? String
-            guard let session, !auth.seenSessions.contains(session) else { return }   // the catch-up's copy
+            guard let session else { return }
+            // From Connect's clock when the event was read back late, so the window is not reset.
+            let startedAt = absoluteTime.flatMap(Self.date).map { now() - .milliseconds(Int(max(0, Date().timeIntervalSince($0)) * 1000)) }
+            guard !auth.seenSessions.contains(session) else {
+                // Another copy (the chat SDK's and the transcript read's): no new card, but a copy
+                // that says the window started earlier wins, as the chat SDK's copy carries no time.
+                if session == auth.sessionID, let startedAt, let current = auth.initiatedAt, startedAt < current {
+                    auth.initiatedAt = startedAt
+                }
+                return
+            }
             auth.seenSessions.insert(session)
             auth.cardID = UUID()
             auth.sessionID = session
             auth.expectedState = nil
-            // From Connect's clock when the event was read back late, so the window is not reset.
-            if let time = absoluteTime, let sent = Self.date(time) {
-                auth.initiatedAt = now() - .milliseconds(Int(max(0, Date().timeIntervalSince(sent)) * 1000))
-            } else {
-                auth.initiatedAt = now()
-            }
+            auth.initiatedAt = startedAt ?? now()
             setAuthentication(.prompt)
             return
         }
@@ -197,8 +202,8 @@ extension ConnectChatTransport {
 /// The Participant Service calls sign-in makes itself: `POST /participant/authentication-url` and
 /// `/participant/cancel-authentication` (web calls them the same way, `conversation.ts`
 /// `participantAuthRequest`). The AWS SDK for Swift binds both, but the chat SDK's `AWSClient`
-/// exposes neither, and a client of our own would need the chat SDK's internal no-auth resolver. Each is one unsigned POST authorised by the
-/// `X-Amz-Bearer` token, as the SDKs send it.
+/// exposes neither, and a client of our own would need the chat SDK's internal no-auth resolver.
+/// Each is one unsigned POST authorised by the `X-Amz-Bearer` token, as the SDKs send it.
 enum ParticipantRequest {
     static func make(endpoint: URL, path: String, bearerToken: String, body: some Encodable) throws -> URLRequest {
         guard endpoint.scheme?.lowercased() == "https", let url = URL(string: path, relativeTo: endpoint)?.absoluteURL else {
