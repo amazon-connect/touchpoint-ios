@@ -101,7 +101,7 @@ private final class RecordingClient: AWSClient, @unchecked Sendable {
 }
 
 private final class Received: @unchecked Sendable {
-    struct Call: Equatable { let type: String; let content: String?; let time: String? }
+    struct Call: Equatable { let type: String; let content: String?; let time: String?; var readBack = true }
     private let lock = NSLock()
     private var _calls: [Call] = []
     var calls: [Call] { lock.withLock { _calls } }
@@ -126,27 +126,24 @@ struct ConnectChatSessionDriverTests {
         await driver.setHandlers(ChatDriverHandlers(
             onConnected: {}, onConnectionBroken: {}, onChatEnded: {},
             onItem: { _ in }, onReceipt: { _, _ in }, onTyping: { _ in },
-            onAuthenticationEvent: { received.add(.init(type: $0, content: $1, time: $2)) }))
+            onAuthenticationEvent: { received.add(.init(type: $0, content: $1, time: $2, readBack: $3)) }))
         if enabled { await driver.enableAuthenticationEvents() }
         try? await driver.connect(contactID: "c1", participantID: "p1", participantToken: "pt")
         return (driver, session, client, received)
     }
 
-    @Test("The vendor's sign-in callback reaches the transport with the event's type and Content, and no time")
+    @Test("The vendor's sign-in callback reaches the transport with the event's type, Content and Connect's time, as not read back")
     func forwardsVendorCallback() async throws {
         let (driver, session, _, received) = await make(); _ = driver
         let callback = try #require(session.onAuthenticationEvent, "the driver did not take the vendor's sign-in callback")
-        // A time 70 s old: the driver passes none for the chat SDK's events, so the window runs
-        // from when the device heard it, as on web.
-        let skewed = Date().addingTimeInterval(-70).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
-        callback(vendorEvent(initiated, text: #"{"SessionId":"s-1"}"#, time: skewed))
+        callback(vendorEvent(initiated, text: #"{"SessionId":"s-1"}"#, time: "2026-12-18T10:00:00.000Z"))
         callback(vendorEvent(succeeded, text: nil, time: "2026-12-18T10:00:20.000Z", id: "e-2"))
         callback(vendorEvent(succeeded, text: nil, time: "", id: "e-3"))
         callback(nil)
         #expect(received.calls == [
-            .init(type: initiated, content: #"{"SessionId":"s-1"}"#, time: nil),
-            .init(type: succeeded, content: nil, time: nil),
-            .init(type: succeeded, content: nil, time: nil),
+            .init(type: initiated, content: #"{"SessionId":"s-1"}"#, time: "2026-12-18T10:00:00.000Z", readBack: false),
+            .init(type: succeeded, content: nil, time: "2026-12-18T10:00:20.000Z", readBack: false),
+            .init(type: succeeded, content: nil, time: nil, readBack: false),   // no time on the frame
         ])
     }
 

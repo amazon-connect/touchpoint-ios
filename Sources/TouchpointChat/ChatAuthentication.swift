@@ -72,6 +72,9 @@ struct AuthenticationState {
     var status: AuthenticationStatus?
     var sessionID: String?
     var initiatedAt: ContinuousClock.Instant?
+    /// Connect's time for the card's `initiated`, when known. A later event with an earlier time
+    /// belongs to an earlier sign-in, since Connect's other events carry no `SessionId`.
+    var initiatedConnectTime: Date?
     var expectedState: String?
     /// Sessions already carded, so the catch-up read's copy of an event is not a second card.
     var seenSessions: Set<String> = []
@@ -96,19 +99,23 @@ extension ConnectChatTransport {
         }
     }
 
-    func handleAuthenticationEvent(_ contentType: String, content: String?, absoluteTime: String?) {
+    func handleAuthenticationEvent(_ contentType: String, content: String?, absoluteTime: String?, readBack: Bool) {
         guard authentication != nil, let status = Self.authenticationStatus(for: contentType) else { return }
+        let connectTime = absoluteTime.flatMap(Self.date)
         if status == .prompt {
             let session = content.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }?["SessionId"] as? String
             guard let session else { return }
-            // From Connect's clock when the event was read back late, so the window is not reset.
-            let startedAt = absoluteTime.flatMap(Self.date).map { now() - .milliseconds(Int(max(0, Date().timeIntervalSince($0)) * 1000)) }
+            // The 60 s window runs from Connect's clock only for an event read back late, so the
+            // window is not reset. For one the chat SDK delivers it runs from receipt, as on web:
+            // Connect's time against the device clock would carry clock skew into the window.
+            let startedAt = readBack ? connectTime.map { now() - .milliseconds(Int(max(0, Date().timeIntervalSince($0)) * 1000)) } : nil
             guard !auth.seenSessions.contains(session) else {
-                // Another copy (the chat SDK's and the transcript read's): no new card, but a copy
-                // that says the window started earlier wins, as the chat SDK's copy carries no time.
+                // Another copy (the chat SDK's and the transcript read's): no new card, but a read
+                // copy that says the window started earlier wins.
                 if session == auth.sessionID, let startedAt, let current = auth.initiatedAt, startedAt < current {
                     auth.initiatedAt = startedAt
                 }
+                if session == auth.sessionID, auth.initiatedConnectTime == nil { auth.initiatedConnectTime = connectTime }
                 return
             }
             auth.seenSessions.insert(session)
@@ -116,12 +123,18 @@ extension ConnectChatTransport {
             auth.sessionID = session
             auth.expectedState = nil
             auth.initiatedAt = startedAt ?? now()
+            auth.initiatedConnectTime = connectTime
+            // A new card for each sign-in, even when the last one was also still asking.
+            auth.status = nil
             setAuthentication(.prompt)
             return
         }
         // Any other event ends this session; it updates the card even after a local terminal state,
         // as web's does, so Connect's own outcome has the last word.
         guard auth.cardID != nil else { return }
+        // Unless Connect sent it before this card's `initiated`: it ends an earlier sign-in, read
+        // back late. Both times are Connect's, so clock skew doesn't enter.
+        if let connectTime, let started = auth.initiatedConnectTime, connectTime < started { return }
         auth.sessionID = nil
         setAuthentication(status)
     }

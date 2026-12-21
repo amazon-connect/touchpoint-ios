@@ -60,15 +60,15 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
         session.onConnectionBroken = { [weak self] in self?.current?.onConnectionBroken() }
         session.onDeepHeartbeatFailure = { [weak self] in self?.current?.onConnectionBroken() }
         session.onChatEnded = { [weak self] in self?.current?.onChatEnded() }
-        // No time for the chat SDK's events: the 60 s window then runs from when the device heard
-        // one, as on web. When the transcript read later returns the same event with Connect's
-        // earlier time, the transport moves the window back, so a device clock that runs ahead of
-        // Connect's shortens the window by the difference.
+        // Connect's time goes with the chat SDK's events for ordering only: the transport runs the
+        // 60 s window from when the device heard one, as on web. When the transcript read later
+        // returns the same event, the transport moves the window back to Connect's time, so a
+        // device clock that runs ahead of Connect's shortens the window by the difference.
         // The vendor maps only the content types it names, so web's `authentication.success`
         // alias reaches the transport through the transcript read alone.
         session.onAuthenticationEvent = { [weak self] event in
             guard let self, let event, self.lock.withLock({ self.authenticationEnabled }) else { return }
-            self.current?.onAuthenticationEvent(event.contentType, event.text, nil)
+            self.current?.onAuthenticationEvent(event.contentType, event.text, event.timeStamp.isEmpty ? nil : event.timeStamp, false)
         }
         session.onMessageReceived = { [weak self] item in
             guard let self, let raw = Self.raw(item) else { return }
@@ -239,7 +239,7 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
                   case .success(let response) = result,
                   let item = response.transcript?.first(where: { ConnectChatTransport.authenticationStatus(for: $0.contentType ?? "") != nil }),
                   let type = item.contentType else { return }
-            self.current?.onAuthenticationEvent(type, item.content, item.absoluteTime)
+            self.current?.onAuthenticationEvent(type, item.content, item.absoluteTime, true)
         }
     }
 

@@ -26,6 +26,14 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - `TouchpointChat`: `TouchpointSignInSocketProviding`. The SDK no longer calls it; remove the
   conformance.
 
+### Fixed
+
+- `TouchpointChat`: a sign-in outcome read back late from an earlier sign-in no longer lands on a
+  newer sign-in card. Connect's outcome events carry no session id, so the SDK compares Connect's
+  own times: an outcome sent before the card's sign-in began is ignored.
+- `TouchpointChat`: a second sign-in that starts while the first card still asks shows its own
+  card. Before, the transport moved to the new sign-in but the transcript kept the old card.
+
 ## [1.0.0] - 2026-12-17
 
 First stable release. From this release, public API changes follow Semantic Versioning.

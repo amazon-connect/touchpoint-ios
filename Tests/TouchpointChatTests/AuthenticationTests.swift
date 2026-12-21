@@ -62,7 +62,8 @@ final class TestClock: @unchecked Sendable {
 }
 
 private func prompt(_ d: FakeChatDriver, session: String = "s-1", time: String? = nil) async {
-    await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"\#(session)"}"#, time) }
+    // With a time, it stands for the transcript read's copy; without, the chat SDK's.
+    await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"\#(session)"}"#, time, time != nil) }
 }
 
 @Suite("Authentication: transport state machine", .serialized)
@@ -148,7 +149,7 @@ struct AuthenticationTransportTests {
         // Give the pump time to deliver anything completeAuthentication emitted: nothing should come.
         try await Task.sleep(for: .milliseconds(100))
         #expect(await events.statuses == [.prompt, .inProgress], "success is Connect's to say")
-        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, nil) }
+        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, nil, false) }
         #expect(await waitUntil { await events.statuses == [.prompt, .inProgress, .success] })
         #expect(Set(await events.cardIDs).count == 1, "one card, updated in place")
     }
@@ -215,7 +216,7 @@ struct AuthenticationTransportTests {
         _ = await waitUntil { await events.statuses == [.prompt] }
         _ = try await t.beginAuthentication()
         _ = try? await t.completeAuthentication(callbackURL: URL(string: "acmebank-touchpoint://auth?code=abc&state=st-1")!)
-        await d.fire { $0.onAuthenticationEvent(event("timeout"), nil, nil) }
+        await d.fire { $0.onAuthenticationEvent(event("timeout"), nil, nil, false) }
         #expect(await waitUntil { await events.statuses.last == .expired })
     }
 
@@ -224,7 +225,7 @@ struct AuthenticationTransportTests {
         let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
         await prompt(d, session: "s-1")
         await prompt(d, session: "s-1")   // the catch-up's copy of the same event
-        await d.fire { $0.onAuthenticationEvent(event("cancelled"), nil, nil) }
+        await d.fire { $0.onAuthenticationEvent(event("cancelled"), nil, nil, false) }
         await prompt(d, session: "s-2")
         #expect(await waitUntil { await events.statuses == [.prompt, .cancelled, .prompt] })
         let ids = await events.cardIDs
@@ -237,8 +238,8 @@ struct AuthenticationTransportTests {
         let time = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
         await prompt(d, session: "s-1", time: time)
         await prompt(d, session: "s-1", time: time)
-        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time) }
-        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time) }
+        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time, true) }
+        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time, true) }
         await prompt(d, session: "s-1", time: time)   // a late read still finding the old initiated
         #expect(await waitUntil { await events.statuses == [.prompt, .success] })
         try await Task.sleep(for: .milliseconds(100))
@@ -246,7 +247,7 @@ struct AuthenticationTransportTests {
         #expect(Set(await events.cardIDs).count == 1)
     }
 
-    @Test("The chat SDK's copy has no time; the read's later copy with Connect's earlier time moves the window back")
+    @Test("The chat SDK's copy doesn't set the window; the read's later copy with Connect's earlier time moves it back")
     func earlierCopyMovesWindow() async throws {
         let (t, d, events, pump, clock) = try await connected(); defer { pump.cancel() }
         await prompt(d, session: "s-1")             // the chat SDK's copy: the window starts now
@@ -271,6 +272,51 @@ struct AuthenticationTransportTests {
         clock.advance(.seconds(15))
         await #expect(throws: TouchpointError.self) { _ = try await t.beginAuthentication() }
         #expect(await waitUntil { await events.statuses == [.prompt, .expired] })
+    }
+
+    @Test("A terminal event Connect sent before this card's initiated belongs to an earlier sign-in and is ignored")
+    func staleTerminalFromEarlierSignIn() async throws {
+        let (t, d, events, pump, _) = try await connected(); defer { pump.cancel() }
+        @Sendable func at(_ seconds: Double) -> String {
+            Date().addingTimeInterval(seconds).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+        }
+        let t0 = at(-30), t1 = at(-20), t2 = at(-10)
+        await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-1"}"#, t0, false) }
+        await d.fire { $0.onAuthenticationEvent(event("failed"), nil, t1, false) }
+        await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-2"}"#, t2, false) }
+        // The transcript read, issued before s-2 began, comes back with s-1's failure.
+        await d.fire { $0.onAuthenticationEvent(event("failed"), nil, t1, true) }
+        #expect(await waitUntil { await events.statuses == [.prompt, .failed, .prompt] })
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(await events.statuses == [.prompt, .failed, .prompt], "s-1's failure landed on s-2's card")
+        _ = try await t.beginAuthentication()
+        #expect(await d.authURLRequests.map(\.sessionID) == ["s-2"])
+        // s-2's own outcome, later than its initiated, still applies.
+        let t3 = at(0)
+        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, t3, false) }
+        #expect(await waitUntil { await events.statuses.last == .success })
+    }
+
+    @Test("A new sign-in while the last card still asks is a new card")
+    func newCardWhilePending() async throws {
+        let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
+        await prompt(d, session: "s-1")
+        await prompt(d, session: "s-2")
+        #expect(await waitUntil { await events.statuses == [.prompt, .prompt] })
+        let ids = await events.cardIDs
+        #expect(ids.count == 2 && ids[0] != ids[1])
+    }
+
+    @Test("The chat SDK's copy carries Connect's time for ordering only: the window still runs from receipt")
+    func liveTimeDoesNotSetWindow() async throws {
+        let (t, d, events, pump, _) = try await connected(); defer { pump.cancel() }
+        // Connect's time 70 s before the device's (a device clock that runs ahead).
+        let skewed = Date().addingTimeInterval(-70).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+        await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-1"}"#, skewed, false) }
+        _ = await waitUntil { await events.statuses == [.prompt] }
+        // An expired window would throw here and mark the card expired.
+        _ = try await t.beginAuthentication()
+        #expect(await waitUntil { await events.statuses == [.prompt, .inProgress] }, "the card expired on a live event's skewed time")
     }
 
     @Test("Catch-up: an initiated read back with its time counts the 60 s from Connect's clock")

@@ -54,10 +54,10 @@ struct ChatDriverHandlers: Sendable {
     var onReceipt: @Sendable (ReceiptKind, String) -> Void
     /// Someone is typing; the argument is their Connect wire role (`CUSTOMER`, `AGENT`, …).
     var onTyping: @Sendable (String) -> Void
-    /// A sign-in event: its content type, its `Content` (the `SessionId` JSON for `initiated`), and
-    /// its `AbsoluteTime`: Connect's own time, for an event read back from the transcript; `nil` for
-    /// one the chat SDK delivers.
-    var onAuthenticationEvent: @Sendable (_ contentType: String, _ content: String?, _ absoluteTime: String?) -> Void = { _, _, _ in }
+    /// A sign-in event: its content type, its `Content` (the `SessionId` JSON for `initiated`), its
+    /// `AbsoluteTime` (Connect's own time, when known), and whether it was read back from the
+    /// transcript rather than delivered by the chat SDK.
+    var onAuthenticationEvent: @Sendable (_ contentType: String, _ content: String?, _ absoluteTime: String?, _ readBack: Bool) -> Void = { _, _, _, _ in }
 }
 
 struct SentMessageAck: Sendable, Equatable {
