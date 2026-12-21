@@ -194,30 +194,10 @@ extension ConnectChatTransport {
 
 // MARK: - Wire helpers (pure; used by the iOS driver)
 
-/// The sign-in frames on a participant websocket, which the vendor SDK drops.
-enum AuthenticationFrames {
-    struct Event: Equatable {
-        let contentType: String
-        let content: String?
-        let absoluteTime: String?
-    }
-
-    /// `{"topic":"aws/chat","content":"<frame JSON>"}` → the event, when it is a sign-in one.
-    static func event(fromFrame text: String) -> Event? {
-        guard let outer = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
-              outer["topic"] as? String == "aws/chat", let content = outer["content"] as? String,
-              let inner = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any],
-              let type = inner["ContentType"] as? String,
-              ConnectChatTransport.authenticationStatus(for: type) != nil else { return nil }
-        return Event(contentType: type, content: inner["Content"] as? String, absoluteTime: inner["AbsoluteTime"] as? String)
-    }
-}
-
 /// The Participant Service calls sign-in makes itself: `POST /participant/authentication-url` and
 /// `/participant/cancel-authentication` (web calls them the same way, `conversation.ts`
-/// `participantAuthRequest`), and the listen-only `/participant/connection`. The AWS SDK for Swift
-/// binds all three, but the chat SDK's `AWSClient` exposes none of them, and a client of our own
-/// would need the chat SDK's internal no-auth resolver. Each is one unsigned POST authorised by the
+/// `participantAuthRequest`). The AWS SDK for Swift binds both, but the chat SDK's `AWSClient`
+/// exposes neither, and a client of our own would need the chat SDK's internal no-auth resolver. Each is one unsigned POST authorised by the
 /// `X-Amz-Bearer` token, as the SDKs send it.
 enum ParticipantRequest {
     static func make(endpoint: URL, path: String, bearerToken: String, body: some Encodable) throws -> URLRequest {
@@ -250,20 +230,6 @@ enum ParticipantRequest {
         guard isRegionName(region), !region.contains("-iso") else { return nil }
         let suffix = region.hasPrefix("cn-") ? "amazonaws.com.cn" : "amazonaws.com"
         return URL(string: "https://participant.connect.\(region).\(suffix)")
-    }
-
-    /// `CreateParticipantConnection` with `Type: ["WEBSOCKET"]` only: no connection credentials, so
-    /// the chat SDK's connection token is not rotated.
-    static let websocketOnlyConnection = ["Type": ["WEBSOCKET"]]
-
-    /// The socket URL from a `CreateParticipantConnection` reply (`Websocket.Url`). Must be `wss`.
-    static func websocketURL(fromConnectionReply data: Data) throws -> URL {
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let url = ((object["Websocket"] as? [String: Any])?["Url"] as? String).flatMap(URL.init(string:)),
-              url.scheme?.lowercased() == "wss" else {
-            throw TouchpointError.malformedPayload("participant connection reply")
-        }
-        return url
     }
 
     /// One session for these calls, refusing redirects: `URLSession` carries custom headers across a

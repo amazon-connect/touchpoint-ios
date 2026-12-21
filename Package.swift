@@ -6,7 +6,7 @@ import PackageDescription
 // around. Raise a floor only when we depend on something newer.
 // amazon-connect-chat-ios. Its own floor is aws-sdk-swift ≥ 1.6.47, so an app that also uses
 // amplify-swift (which pins aws-sdk-swift exactly) needs amplify-swift ≥ 2.55.0.
-let connectChatFloor: Version = "3.0.0"
+let connectChatFloor: Version = "3.0.1"
 let chimeFloor: Version = "0.27.4"         // amazon-chime-sdk-ios, no-video-codecs distribution
 
 // Swift 6 language mode on every target. Deliberately *no* `defaultIsolation(MainActor.self)`:

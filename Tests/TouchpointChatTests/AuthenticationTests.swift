@@ -231,6 +231,21 @@ struct AuthenticationTransportTests {
         #expect(ids[0] == ids[1] && ids[1] != ids[2])
     }
 
+    @Test("An event delivered twice, by the chat SDK after a reconnect and by the transcript read, changes the card once")
+    func duplicateDeliveries() async throws {
+        let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
+        let time = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+        await prompt(d, session: "s-1", time: time)
+        await prompt(d, session: "s-1", time: time)
+        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time) }
+        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time) }
+        await prompt(d, session: "s-1", time: time)   // a late read still finding the old initiated
+        #expect(await waitUntil { await events.statuses == [.prompt, .success] })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await events.statuses == [.prompt, .success])
+        #expect(Set(await events.cardIDs).count == 1)
+    }
+
     @Test("Catch-up: an initiated read back with its time counts the 60 s from Connect's clock")
     func catchUpTime() async throws {
         let (t, d, events, pump, _) = try await connected(); defer { pump.cancel() }
@@ -244,20 +259,6 @@ struct AuthenticationTransportTests {
 
 @Suite("Authentication: wire helpers")
 struct AuthenticationWireTests {
-    @Test("The listener forwards only authentication frames, with their content and time")
-    func frameParser() {
-        let inner = #"{"Type":"EVENT","ContentType":"\#(initiated)","Content":"{\"SessionId\":\"s\"}","AbsoluteTime":"2026-10-20T19:48:02.737Z"}"#
-        let frame = #"{"topic":"aws/chat","content":\#(String(data: try! JSONEncoder().encode(inner), encoding: .utf8)!)}"#
-        let parsed = AuthenticationFrames.event(fromFrame: frame)
-        #expect(parsed?.contentType == initiated)
-        #expect(parsed?.content == #"{"SessionId":"s"}"#)
-        #expect(parsed?.absoluteTime == "2026-10-20T19:48:02.737Z")
-        let typing = #"{"topic":"aws/chat","content":"{\"Type\":\"EVENT\",\"ContentType\":\"application/vnd.amazonaws.connect.event.typing\"}"}"#
-        #expect(AuthenticationFrames.event(fromFrame: typing) == nil)
-        #expect(AuthenticationFrames.event(fromFrame: #"{"topic":"aws/subscribe","content":{"status":"success"}}"#) == nil)
-        #expect(AuthenticationFrames.event(fromFrame: "not json") == nil)
-    }
-
     @Test("Participant requests: POST over https to the path, the bearer token as X-Amz-Bearer, JSON body")
     func requestBuilder() throws {
         let request = try ParticipantRequest.make(endpoint: URL(string: "https://participant.connect.ca-central-1.amazonaws.com")!,
@@ -271,26 +272,6 @@ struct AuthenticationWireTests {
         #expect(body == ["SessionId": "s", "RedirectUri": "acmebank-touchpoint://auth"])
         #expect(throws: TouchpointError.self) {
             _ = try ParticipantRequest.make(endpoint: URL(string: "http://x")!, path: "/p", bearerToken: "ct", body: [String: String]())
-        }
-    }
-
-    @Test("The listen-only connection asks for the websocket alone, so the connection token is not rotated")
-    func websocketOnlyConnection() throws {
-        let request = try ParticipantRequest.make(endpoint: URL(string: "https://participant.connect.us-west-2.amazonaws.com")!,
-                                                  path: "/participant/connection", bearerToken: "pt",
-                                                  body: ParticipantRequest.websocketOnlyConnection)
-        #expect(request.url?.path == "/participant/connection")
-        #expect(request.value(forHTTPHeaderField: "X-Amz-Bearer") == "pt")
-        let body = try JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: [String]]
-        #expect(body == ["Type": ["WEBSOCKET"]])
-    }
-
-    @Test("The connection reply yields its wss URL; anything else is a malformed payload")
-    func connectionReply() throws {
-        let reply = #"{"Websocket":{"Url":"wss://ws.example.com/connect?x=1","ConnectionExpiry":"2026-10-31T00:00:00Z"}}"#
-        #expect(try ParticipantRequest.websocketURL(fromConnectionReply: Data(reply.utf8)).absoluteString == "wss://ws.example.com/connect?x=1")
-        for bad in [#"{"Websocket":{"Url":"https://ws.example.com"}}"#, #"{"ConnectionCredentials":{}}"#, "not json"] {
-            #expect(throws: TouchpointError.self) { _ = try ParticipantRequest.websocketURL(fromConnectionReply: Data(bad.utf8)) }
         }
     }
 
@@ -314,8 +295,8 @@ struct AuthenticationWireTests {
         defer { session.invalidateAndCancel() }
         RedirectingStub.hosts.reset()
         let request = try ParticipantRequest.make(endpoint: try #require(URL(string: "https://participant.connect.us-west-2.amazonaws.com")),
-                                                  path: "/participant/connection", bearerToken: "pt",
-                                                  body: ParticipantRequest.websocketOnlyConnection)
+                                                  path: "/participant/authentication-url", bearerToken: "ct",
+                                                  body: ["SessionId": "s", "RedirectUri": "acmebank-touchpoint://auth"])
         let (_, response) = try await session.data(for: request)
         // The 307 comes back as the response instead of being followed, and nothing reached the other host.
         #expect((response as? HTTPURLResponse)?.statusCode == 307)
