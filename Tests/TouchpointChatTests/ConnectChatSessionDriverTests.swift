@@ -236,6 +236,9 @@ struct ConnectChatSessionDriverTests {
         session.onConnectionEstablished?()          // another read, before any end
         try await driver.disconnect()
         client.releaseHeld()
+        session.onConnectionEstablished?()          // and one when Connect ends the chat itself
+        session.onChatEnded?()
+        client.releaseHeld()
         #expect(received.calls.isEmpty, "an earlier connection's sign-in reached a later one")
     }
 

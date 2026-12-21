@@ -59,7 +59,11 @@ final class ConnectChatSessionDriver: ChatSessionDriving, @unchecked Sendable {
         session.onConnectionReEstablished = { [weak self] in self?.current?.onReestablished(); self?.catchUpAuthentication() }
         session.onConnectionBroken = { [weak self] in self?.current?.onConnectionBroken() }
         session.onDeepHeartbeatFailure = { [weak self] in self?.current?.onConnectionBroken() }
-        session.onChatEnded = { [weak self] in self?.current?.onChatEnded() }
+        session.onChatEnded = { [weak self] in
+            guard let self else { return }
+            self.lock.withLock { self.generation &+= 1 }   // a read still in flight is for a chat that has ended
+            self.current?.onChatEnded()
+        }
         // Connect's time goes with the chat SDK's events for ordering only: the transport runs the
         // 60 s window from when the device heard one, as on web. When the transcript read later
         // returns the same event, the transport moves the window back to Connect's time, so a
