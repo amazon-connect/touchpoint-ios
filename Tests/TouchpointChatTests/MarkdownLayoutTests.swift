@@ -13,15 +13,15 @@ struct MarkdownLayoutTests {
     /// Renders on a transparent canvas at 2× and returns the ink's horizontal centroid (0…1) and the
     /// ink's bounding width and the image height, in points.
     private func probe(_ view: some View, width: CGFloat, rows: ClosedRange<Double> = 0...1)
-        -> (centroid: Double, inkWidth: CGFloat, height: CGFloat, mass: Double) {
+        -> (centroid: Double, inkWidth: CGFloat, height: CGFloat, mass: Double, inkCentre: Double) {
         let renderer = ImageRenderer(content: view.frame(width: width, alignment: .leading))
         renderer.scale = 2
-        guard let cg = renderer.cgImage else { return (0, 0, 0, 0) }
+        guard let cg = renderer.cgImage else { return (0, 0, 0, 0, 0) }
         let w = cg.width, h = cg.height
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         guard let ctx = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                   space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (0, 0, 0, 0) }
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (0, 0, 0, 0, 0) }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         var weighted = 0.0, mass = 0.0, minX = w, maxX = -1
         let band = Int(rows.lowerBound * Double(h))..<max(Int(rows.lowerBound * Double(h)) + 1, Int(rows.upperBound * Double(h)))
@@ -32,15 +32,22 @@ struct MarkdownLayoutTests {
             }
         }
         let inkWidth = maxX >= minX ? CGFloat(maxX - minX + 1) / 2 : 0
-        return (mass > 0 ? weighted / mass / Double(w) : 0, inkWidth, CGFloat(h) / 2, mass)
+        // The middle of the ink's bounding box: where a line sits, whatever its glyphs weigh. The
+        // centroid leans toward heavy letters ("W") and away from light ones ("?").
+        let inkCentre = maxX >= minX ? (Double(minX + maxX) / 2 + 0.5) / Double(w) : 0
+        return (mass > 0 ? weighted / mass / Double(w) : 0, inkWidth, CGFloat(h) / 2, mass, inkCentre)
     }
 
     @Test("A centred one-line message sits in the middle of the column, not on its leading edge")
     func centredLine() {
-        let view = ChatMarkdownText("What would you like to try?", metrics: metrics, alignment: .center)
-            .frame(maxWidth: .infinity)
-        let centroid = probe(view, width: 360).centroid
-        #expect(abs(centroid - 0.5) < 0.01, "centroid \(centroid)")
+        let text = "What would you like to try?"
+        let view = ChatMarkdownText(text, metrics: metrics, alignment: .center).frame(maxWidth: .infinity)
+        let centre = probe(view, width: 360).inkCentre
+        // Within 1pt of the middle of the 360pt column.
+        #expect(abs(centre - 0.5) < 1.0 / 360, "ink centre \(centre)")
+        // The same line leading-aligned sits well left, so the check above can fail.
+        let leading = ChatMarkdownText(text, metrics: metrics).frame(maxWidth: .infinity, alignment: .leading)
+        #expect(probe(leading, width: 360).inkCentre < 0.4)
     }
 
     @Test("Every line of a wrapped centred message is centred, the short last one included")
