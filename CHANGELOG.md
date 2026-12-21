@@ -28,9 +28,9 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ### Fixed
 
-- `TouchpointChat`: a sign-in outcome read back late from an earlier sign-in no longer lands on a
+- `TouchpointChat`: a sign-in event read back late from an earlier sign-in no longer lands on a
   newer sign-in card. Connect's outcome events carry no session id, so the SDK compares Connect's
-  own times: an outcome sent before the card's sign-in began is ignored.
+  own times: an outcome or a sign-in prompt sent before the card's sign-in began is ignored.
 - `TouchpointChat`: a second sign-in that starts while the first card still asks shows its own
   card. Before, the transport moved to the new sign-in but the transcript kept the old card.
 

@@ -236,9 +236,9 @@ struct AuthenticationTransportTests {
     func duplicateDeliveries() async throws {
         let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
         let time = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
-        await prompt(d, session: "s-1", time: time)
-        await prompt(d, session: "s-1", time: time)
-        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time, true) }
+        await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-1"}"#, time, false) }   // the chat SDK's
+        await prompt(d, session: "s-1", time: time)                                                  // the read's
+        await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time, false) }
         await d.fire { $0.onAuthenticationEvent(event("succeeded"), nil, time, true) }
         await prompt(d, session: "s-1", time: time)   // a late read still finding the old initiated
         #expect(await waitUntil { await events.statuses == [.prompt, .success] })
@@ -297,14 +297,62 @@ struct AuthenticationTransportTests {
         #expect(await waitUntil { await events.statuses.last == .success })
     }
 
-    @Test("A new sign-in while the last card still asks is a new card")
+    @Test("A new sign-in while the last card still asks is a new card, and signs in to the new session")
     func newCardWhilePending() async throws {
-        let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
+        let (t, d, events, pump, _) = try await connected(); defer { pump.cancel() }
         await prompt(d, session: "s-1")
         await prompt(d, session: "s-2")
         #expect(await waitUntil { await events.statuses == [.prompt, .prompt] })
         let ids = await events.cardIDs
         #expect(ids.count == 2 && ids[0] != ids[1])
+        _ = try await t.beginAuthentication()
+        #expect(await d.authURLRequests.map(\.sessionID) == ["s-2"])
+    }
+
+    @Test("An initiated Connect sent before the current card's, read back late, is an earlier sign-in: no card")
+    func staleInitiatedFromEarlierSignIn() async throws {
+        let (t, d, events, pump, _) = try await connected(); defer { pump.cancel() }
+        @Sendable func at(_ seconds: Double) -> String {
+            Date().addingTimeInterval(seconds).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+        }
+        let t1 = at(-20), t2 = at(-10)
+        await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-2"}"#, t2, false) }
+        await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-1"}"#, t1, true) }
+        #expect(await waitUntil { await events.statuses == [.prompt] })
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(await events.statuses == [.prompt], "s-1's late initiated replaced s-2's card")
+        _ = try await t.beginAuthentication()
+        #expect(await d.authURLRequests.map(\.sessionID) == ["s-2"])
+    }
+
+    @Test("Outcomes with no time, or at the card's own time, apply; a read copy fills in a card's missing time")
+    func orderingEdges() async throws {
+        @Sendable func at(_ seconds: Double) -> String {
+            Date().addingTimeInterval(seconds).formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))
+        }
+        do {   // no time on the outcome
+            let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
+            await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-1"}"#, at(-5), false) }
+            await d.fire { $0.onAuthenticationEvent(event("failed"), nil, nil, false) }
+            #expect(await waitUntil { await events.statuses == [.prompt, .failed] })
+        }
+        do {   // the same time as the initiated
+            let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
+            let same = at(-5)
+            await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-1"}"#, same, false) }
+            await d.fire { $0.onAuthenticationEvent(event("failed"), nil, same, false) }
+            #expect(await waitUntil { await events.statuses == [.prompt, .failed] })
+        }
+        do {   // a live initiated without a time, then the read's copy with one: an older outcome is ignored
+            let (t, d, events, pump, _) = try await connected(); defer { pump.cancel(); _ = t }
+            let t1 = at(-20), t2 = at(-10)
+            await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-2"}"#, nil, false) }
+            await d.fire { $0.onAuthenticationEvent(initiated, #"{"SessionId":"s-2"}"#, t2, true) }
+            await d.fire { $0.onAuthenticationEvent(event("failed"), nil, t1, true) }
+            #expect(await waitUntil { await events.statuses == [.prompt] })
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(await events.statuses == [.prompt], "an outcome older than the card landed on it")
+        }
     }
 
     @Test("The chat SDK's copy carries Connect's time for ordering only: the window still runs from receipt")

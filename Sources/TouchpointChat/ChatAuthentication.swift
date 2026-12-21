@@ -118,13 +118,20 @@ extension ConnectChatTransport {
                 if session == auth.sessionID, auth.initiatedConnectTime == nil { auth.initiatedConnectTime = connectTime }
                 return
             }
+            // An `initiated` Connect sent before the current card's began is an earlier sign-in
+            // read back late: it is over, so it gets no card.
+            if let connectTime, let started = auth.initiatedConnectTime, connectTime < started {
+                auth.seenSessions.insert(session)
+                return
+            }
             auth.seenSessions.insert(session)
             auth.cardID = UUID()
             auth.sessionID = session
             auth.expectedState = nil
             auth.initiatedAt = startedAt ?? now()
             auth.initiatedConnectTime = connectTime
-            // A new card for each sign-in, even when the last one was also still asking.
+            // A new card for each sign-in, even when the last one was also still asking, as web
+            // starts a fresh card on every `initiated` (`conversation.ts`).
             auth.status = nil
             setAuthentication(.prompt)
             return
