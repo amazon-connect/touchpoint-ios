@@ -64,7 +64,9 @@ struct ChatIntegrationTests {
         // *before* "hello" until the echo's own sequence arrives. Under load that ack lands after
         // the count does.
         #expect(await eventually { model.messages.last?.body == "Happy to help." })
-        #expect(model.pendingAnnouncement?.contains("Support") == true)
+        // VoiceOver hears the reply's words. No sender name: web shows none (`showParticipantInfo`
+        // defaults false), and the announcement follows what is drawn.
+        #expect(model.pendingAnnouncements.contains("Happy to help."), "\(model.pendingAnnouncements)")
         pump.cancel()
     }
 

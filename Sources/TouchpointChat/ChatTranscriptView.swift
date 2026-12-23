@@ -1021,11 +1021,9 @@ struct ChatTranscriptView: View {
             // reader back to the bottom every time they paged backwards. `interim` is in the key
             // for the reason web puts `interimMessage` in its own scroll effect's dependencies
             // (`Messages.tsx:452`): the indicator is the new last child, and an indicator nobody
-            // can see does not tell anybody anything.
-            .onChange(of: ScrollKey(newest: model.messages.compactMap(\.sequence).max(),
-                                    pendingEchoes: model.messages.filter { $0.sequence == nil }.count,
-                                    interim: model.interim,
-                                    notices: model.notices.count + (model.isEnded ? 1 : 0))) { _, _ in
+            // can see does not tell anybody anything. A sign-in card is too: it arrives after the
+            // flow's message, and one below the fold is a prompt the customer never sees.
+            .onChange(of: ScrollKey(model)) { _, _ in
                 // Only follow the conversation when the reader is already at the end. Someone
                 // reading earlier messages keeps their place; the announcement still tells them a
                 // message arrived.
@@ -1057,12 +1055,23 @@ struct ChatTranscriptView: View {
 
     /// What a scroll reacts to: a newer server message, or one more of our own unsent messages.
     /// Deliberately *not* total count, which also grows when older pages are prepended.
-    private struct ScrollKey: Equatable {
+    struct ScrollKey: Equatable {
         let newest: Int?
         let pendingEchoes: Int
         let interim: String?
         /// A notice is a new last child too.
         let notices: Int
+        /// A new sign-in card. Its status changes are size changes, which the bottom anchor follows.
+        let authenticationCard: UUID?
+
+        @MainActor
+        init(_ model: ChatTranscriptModel) {
+            newest = model.messages.compactMap(\.sequence).max()
+            pendingEchoes = model.messages.filter { $0.sequence == nil }.count
+            interim = model.interim
+            notices = model.notices.count + (model.isEnded ? 1 : 0)
+            authenticationCard = model.authenticationCard?.id
+        }
     }
 
     /// Reduce Motion: `nil` means jump to the newest message rather than animate to it.

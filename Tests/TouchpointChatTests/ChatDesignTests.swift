@@ -219,6 +219,21 @@ struct ChatDesignTests {
         #expect(!ChatTranscriptView.statusShimmers(.connected))
     }
 
+    @Test("A new sign-in card moves the transcript to the end, as a new message does; its status changes don't")
+    func signInCardScrolls() {
+        let model = ChatTranscriptModel()
+        model.setInitial([], hasMore: false)
+        let before = ChatTranscriptView.ScrollKey(model)
+        let card = AuthenticationCard(id: UUID(), status: .prompt, after: nil)
+        model.ingest(.authenticationChanged(card))
+        let shown = ChatTranscriptView.ScrollKey(model)
+        #expect(shown != before, "a sign-in card arriving at the end didn't change the scroll key")
+        model.ingest(.authenticationChanged(AuthenticationCard(id: card.id, status: .inProgress, after: nil)))
+        #expect(ChatTranscriptView.ScrollKey(model) == shown, "a status change on the same card is not new content")
+        model.ingest(.authenticationChanged(AuthenticationCard(id: UUID(), status: .prompt, after: nil)))
+        #expect(ChatTranscriptView.ScrollKey(model) != shown, "a second sign-in is a new card")
+    }
+
     // MARK: Strings
 
     @Test("Every new user-facing string resolves through the catalog")
