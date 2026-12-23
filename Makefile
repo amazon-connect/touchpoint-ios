@@ -1,10 +1,9 @@
 # Credential-free test executor for the Touchpoint iOS SDK. Nothing here needs a device, a network
 # connection beyond SwiftPM's dependency fetch, or any credential.
 #
-#   make check        everything below, in order — the pre-push bar. The app-build gate needs FULL
-#                     XCODE (it skips itself where xcodebuild cannot run). On a CommandLineTools-only
+#   make check        everything below, in order — the pre-push bar. On a CommandLineTools-only
 #                     machine use `make check-clt`.
-#   make check-clt    check minus the competing-pin and app-build gates; the CLT-only subset
+#   make check-clt    check minus the competing-pin gate; the CLT-only subset
 #   make precommit    the fast subset wired into .git/hooks/pre-commit (lint + staged secret scan)
 #   make test         macOS unit tier. Note the limit: Chime and the Connect chat SDK are linked on
 #                     iOS only, so on macOS the Chat and Voice targets compile against Core alone.
@@ -25,15 +24,12 @@ SCHEME       ?= Touchpoint-Package
 
 .PHONY: check check-clt precommit build test build-ios lint scan graph privacy strings symbols scripts hooks clean pins demo demo-project declarations version api
 
-# The app-build gate is wired in with the sample app; this tree has none yet.
-DEMO_GATE := $(if $(wildcard Scripts/check-demo-builds.sh),demo,)
-
-check: version build test lint scan graph privacy declarations strings symbols scripts pins $(DEMO_GATE)
+check: version build test lint scan graph privacy declarations strings symbols scripts pins
 	@mkdir -p .build && git rev-parse HEAD > .build/check-stamp && git diff --quiet HEAD -- . || echo dirty >> .build/check-stamp
 	@echo "✔ make check: all credential-free gates passed (stamped for pre-push)"
 
 check-clt: version build test lint scan graph privacy declarations strings symbols scripts
-	@echo "✔ make check-clt: all gates except competing pins and the app build passed"
+	@echo "✔ make check-clt: all gates except competing pins passed"
 
 precommit: lint scan-staged
 	@echo "✔ precommit gates passed"
@@ -90,6 +86,13 @@ version:
 api:
 	sh Scripts/check-api-breaks.sh
 
+# The Acme Bank demo (Demo/AcmeBank): generate its Xcode project, or build it and its tests. Not
+# part of `make check`; CI builds it in the demo workflow.
+demo-project:
+	sh Scripts/demo-project.sh
+
+demo:
+	sh Scripts/build-demo.sh
 
 hooks:
 	sh Scripts/install-hooks.sh

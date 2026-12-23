@@ -1,0 +1,121 @@
+# Acme Bank — the Touchpoint SDK demo application.
+#
+# `Scripts/demo-project.sh` generates AcmeBank.xcodeproj from this file; the project is gitignored.
+# The SDK is consumed by local path, exactly as an integrator would consume it by URL, so this is
+# also the first honest test of the public API. Nothing here is part of the published package.
+name: AcmeBank
+options:
+  # Overridable (Scripts/demo-project.sh): an App ID belongs to the first team that registers it, so
+  # a second developer's Personal Team needs a prefix of its own.
+  bundleIdPrefix: ${DEMO_BUNDLE_ID_PREFIX}
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    # Signed even on the simulator: the SDK's store keeps its key in the Keychain, and an unsigned
+    # process has no application identifier, so every Keychain call fails with errSecMissingEntitlement.
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY[sdk=iphonesimulator*]: "-"
+    # Device builds need a signing team; the simulator does not. Supplied by the environment so no
+    # checkout is pinned to one developer's team — `Scripts/demo-project.sh` defaults it to the
+    # team Xcode has registered locally, or set DEMO_DEVELOPMENT_TEAM yourself.
+    DEVELOPMENT_TEAM: ${DEMO_DEVELOPMENT_TEAM}
+    SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+
+packages:
+  Touchpoint:
+    path: ../..
+
+targets:
+  AcmeBank:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+    dependencies:
+      - package: Touchpoint
+        product: TouchpointCore
+      - package: Touchpoint
+        product: TouchpointChat
+      - package: Touchpoint
+        product: TouchpointLiveSync
+      - package: Touchpoint
+        product: TouchpointVoice
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: $(DEMO_APP_DISPLAY_NAME)
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        # `audio` keeps a call's audio alive when the app is backgrounded. `voip` is what entitles
+        # CallKit: `CXCallController.request` rejects a `CXStartCallAction` with
+        # `CXErrorCodeRequestTransactionError.unentitled` (code 1) unless `voip` is declared, for
+        # outbound calls as much as inbound. The demo places outbound calls only and registers no
+        # PushKit, so no incoming-push obligation is triggered.
+        UIBackgroundModes: [audio, voip]
+        NSMicrophoneUsageDescription: $(DEMO_APP_DISPLAY_NAME) uses the microphone so you can talk to support from the app.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${DEMO_BUNDLE_ID_PREFIX}.app
+        # The home-screen name.
+        DEMO_APP_DISPLAY_NAME: "Acme Bank"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        # Debug builds carry live mode and its settings.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+      configs:
+        Release:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited)"
+
+  AcmeBankTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: AcmeBank
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${DEMO_BUNDLE_ID_PREFIX}.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+
+  AcmeBankUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: AcmeBank
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${DEMO_BUNDLE_ID_PREFIX}.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: AcmeBank
+
+schemes:
+  AcmeBank:
+    build:
+      targets:
+        AcmeBank: all
+        AcmeBankTests: [test]
+        AcmeBankUITests: [test]
+    run:
+      config: Debug
+      commandLineArguments:
+        "-uiTesting": false
+      # Live mode reads Resources/LiveConfig.plist (from the backend's `npm run app-config`), so the
+      # scheme carries no settings and no credentials.
+    test:
+      config: Debug
+      targets:
+        - AcmeBankTests
+        - AcmeBankUITests

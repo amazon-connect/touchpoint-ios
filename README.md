@@ -765,10 +765,15 @@ invocations.
 
 ```sh
 make hooks     # once per clone: pre-commit (lint + staged secret scan) and pre-push (make check)
-make check     # version, build, test, lint, scan, dependency graph, privacy manifests, inherited declarations, string catalog, release symbols, gate self-tests, competing pins, app build
-make check-clt # the same minus competing pins and the app build, for a CommandLineTools-only machine
+make check     # version, build, test, lint, scan, dependency graph, privacy manifests, inherited declarations, string catalog, release symbols, gate self-tests, competing pins
+make check-clt # the same minus competing pins, for a CommandLineTools-only machine
 make build-ios # all four products against a generic iOS device (needs full Xcode)
+make demo-project # generate the Acme Bank demo's Xcode project (needs full Xcode)
+make demo      # build the demo app and its test bundles; not part of make check
 ```
+
+The Acme Bank demo app, and the backend its live mode uses, are described in
+[Demo/AcmeBank/README.md](Demo/AcmeBank/README.md).
 
 `make check` needs no device and no credentials. It needs network access for package resolution,
 and Python 3. It has one limit: the Connect chat SDK and Chime are linked on iOS only, so on macOS
