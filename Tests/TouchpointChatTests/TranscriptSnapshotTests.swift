@@ -51,6 +51,10 @@ struct TranscriptSnapshotTests {
         .environment(\.dynamicTypeSize, typeSize)
         .environment(\.colorScheme, colorScheme)
         .environment(\.layoutDirection, layoutDirection)
+        // The flat surface: one solid colour, so "the panel" is a single luminance to measure ink
+        // against. The default glass surface is a gradient over a system material, which
+        // `ImageRenderer` can't draw faithfully, and its luminance spreads over many values.
+        .touchpointTheme(TouchpointTheme(surface: .flat))
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         guard let image = renderer.uiImage else { return (UIImage(), .zero) }
@@ -109,7 +113,7 @@ struct TranscriptSnapshotTests {
         #expect(at < 0.02, "the assistant's message must not draw a bubble: \(at)")
     }
 
-    @Test("Feedback controls render only when the host listens, and the chosen thumb reads stronger than its sibling")
+    @Test("The action row renders only when the host listens for feedback, and the chosen thumb reads stronger")
     func feedbackControlsRender() {
         let assistant = Message(StoredMessage(clientMessageID: UUID(), serverMessageID: "s1", body: "Here you go.",
                                               direction: .inbound, participantRole: .assistant, sequence: 1,
@@ -127,14 +131,19 @@ struct TranscriptSnapshotTests {
             renderer.scale = 2
             return renderer.uiImage ?? UIImage()
         }
-        // Three controls instead of one, measured in the action row's own band so the constant
-        // message text above does not dilute the ratio.
-        let withFeedback = Self.inkArea(render(given: nil, listening: true), yRange: 0.6...1.0)
-        let copyOnly = Self.inkArea(render(given: nil, listening: false), yRange: 0.6...1.0)
-        #expect(withFeedback > copyOnly * 2, "with feedback \(withFeedback) copy only \(copyOnly)")
+        // Web draws no copy or thumbs row; a host that listens for feedback opts in. Without a
+        // listener there is no row at all (copy stays an accessibility action), so the message is
+        // shorter by the row's height.
+        let listening = render(given: nil, listening: true)
+        let bare = render(given: nil, listening: false)
+        #expect(listening.size.height > bare.size.height + 10, "listening \(listening.size.height) bare \(bare.size.height)")
+        // In the action row's own band (below the text): the controls are drawn.
+        let band = (Double(bare.size.height) / Double(listening.size.height))...1.0
+        let unchosen = Self.inkArea(listening, yRange: band)
+        #expect(unchosen > 0, "no controls drawn")
         // A chosen thumb is filled, so it carries more ink than the same row unchosen.
-        let chosen = Self.inkArea(render(given: .positive, listening: true), yRange: 0.6...1.0)
-        #expect(chosen > withFeedback, "chosen \(chosen) unchosen \(withFeedback)")
+        let chosen = Self.inkArea(render(given: .positive, listening: true), yRange: band)
+        #expect(chosen > unchosen, "chosen \(chosen) unchosen \(unchosen)")
     }
 
     /// Count of drawn pixels in a horizontal band — a proxy for "how many controls are drawn".
@@ -184,11 +193,12 @@ struct TranscriptSnapshotTests {
     // have caught the defect scaled metrics exist to prevent. The transcript now draws an opaque, textured
     // surface, so "ink" is defined relative to the panel rather than against transparency.
 
-    /// The most common luminance in the frame — the panel itself.
+    /// The most common luminance in the frame — the panel itself. Fully transparent pixels (the
+    /// canvas around the panel) are not the panel and are left out.
     private static func surfaceLuminance(_ image: UIImage) -> Double {
         guard let pixels = pixelData(image) else { return 0 }
         var histogram = [Int](repeating: 0, count: 64)
-        for i in stride(from: 0, to: pixels.bytes.count, by: 4) {
+        for i in stride(from: 0, to: pixels.bytes.count, by: 4) where pixels.bytes[i + 3] > 0 {
             histogram[min(63, Int(luminance(pixels.bytes, i) * 63))] += 1
         }
         let mode = histogram.indices.max { histogram[$0] < histogram[$1] } ?? 0

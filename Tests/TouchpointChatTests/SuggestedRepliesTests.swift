@@ -24,11 +24,13 @@ struct SuggestedRepliesTests {
         #expect(narrow.height > wide.height, "narrow \(narrow.height) should exceed wide \(wide.height) — it did not wrap")
     }
 
-    @Test("Right-to-left fills each row from the trailing edge: a custom Layout is not mirrored for free")
+    @Test("Right-to-left mirrors each row: the label on the trailing side, the send glyph on the leading side")
     func rtlMirrors() {
-        // One narrow pill, so its horizontal position is unambiguous.
-        func centroid(_ direction: LayoutDirection) -> Double {
-            let view = TouchpointSuggestedReplies(["ok"]) { _ in }
+        // Rows are full width, so the row itself says nothing about direction. The label does: a
+        // longer label adds ink on the side the label sits, and the glyph stays put. Only the text
+        // and the glyph are counted (alpha over 0.5), not the group's faint fill and hairline.
+        func centroid(_ label: String, _ direction: LayoutDirection) -> Double {
+            let view = TouchpointSuggestedReplies([label]) { _ in }
                 .frame(width: 390)
                 .environment(\.layoutDirection, direction)
             let renderer = ImageRenderer(content: view)
@@ -42,23 +44,32 @@ struct SuggestedRepliesTests {
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
             var weighted = 0.0, mass = 0.0
             for y in 0..<height {
-                for x in 0..<width where Double(bytes[(y * width + x) * 4 + 3]) / 255 > 0.05 {
+                for x in 0..<width where Double(bytes[(y * width + x) * 4 + 3]) / 255 > 0.5 {
                     weighted += Double(x); mass += 1
                 }
             }
             return mass > 0 ? weighted / mass / Double(width) : 0.5
         }
-        let ltr = centroid(.leftToRight), rtl = centroid(.rightToLeft)
-        #expect(ltr < 0.4, "LTR pill should sit on the leading edge: \(ltr)")
-        #expect(rtl > 0.6, "RTL pill should sit on the trailing edge: \(rtl)")
+        let short = "ok", long = "ok, that sounds good to me"
+        let ltrShort = centroid(short, .leftToRight), ltrLong = centroid(long, .leftToRight)
+        let rtlShort = centroid(short, .rightToLeft), rtlLong = centroid(long, .rightToLeft)
+        #expect(ltrLong < ltrShort - 0.05, "LTR: a longer label should add ink on the left: \(ltrShort) → \(ltrLong)")
+        #expect(rtlLong > rtlShort + 0.05, "RTL: a longer label should add ink on the right: \(rtlShort) → \(rtlLong)")
+        // Mirror images of each other.
+        #expect(abs(ltrLong + rtlLong - 1) < 0.02, "LTR \(ltrLong) and RTL \(rtlLong) should mirror")
     }
 
-    @Test("A chosen reply is still drawn — the reader keeps the context of what they picked")
+    @Test("Once a reply is chosen only that row stays, still drawn, as on web")
     func chosenStaysVisible() {
         let replies = ["one", "two"]
+        #expect(TouchpointSuggestedReplies.visible(replies, chosen: "one") == ["one"])
+        #expect(TouchpointSuggestedReplies.visible(replies, chosen: nil) == replies)
         let open = render(TouchpointSuggestedReplies(replies) { _ in }, width: 390)
         let chosen = render(TouchpointSuggestedReplies(replies, chosen: "one") { _ in }, width: 390)
-        #expect(chosen.height == open.height)
+        let single = render(TouchpointSuggestedReplies(["one"]) { _ in }, width: 390)
+        #expect(chosen.height > 0, "the chosen reply must still be drawn")
+        #expect(chosen.height == single.height, "chosen \(chosen.height) should be one row, \(single.height)")
+        #expect(open.height > chosen.height)
     }
 
     @Test("Every reply the host offers gets a pill, and the row grows with the count")

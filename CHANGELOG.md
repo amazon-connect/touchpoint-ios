@@ -46,6 +46,8 @@ in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   is a prompt read back after its own outcome has arrived.
 - `TouchpointChat`: a second sign-in that starts while the first card still asks shows its own
   card. Before, the transport moved to the new sign-in but the transcript kept the old card.
+- `TouchpointChat`: a sign-in card that arrives at the end of the transcript is scrolled into view,
+  as a new message is. In the half-height window it used to land below the fold.
 
 ## [1.0.0] - 2026-12-17
 
