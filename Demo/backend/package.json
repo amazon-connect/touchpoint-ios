@@ -22,25 +22,25 @@
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "aws-cdk-lib": "^2.278.0",
+    "aws-cdk-lib": "^2.279.0",
     "constructs": "^10.4.2"
   },
   "devDependencies": {
-    "@aws-crypto/sha256-js": "^5.2.0",
-    "@aws-sdk/client-cloudformation": "^3.940.0",
-    "@aws-sdk/client-cognito-identity-provider": "^3.1172.0",
-    "@aws-sdk/client-connect": "^3.940.0",
-    "@aws-sdk/client-secrets-manager": "^3.940.0",
-    "@aws-sdk/client-sts": "^3.1172.0",
-    "@aws-sdk/credential-providers": "^3.940.0",
+    "@aws-crypto/sha256-js": "^6.0.1",
+    "@aws-sdk/client-cloudformation": "^3.1194.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1194.0",
+    "@aws-sdk/client-connect": "^3.1194.0",
+    "@aws-sdk/client-secrets-manager": "^3.1194.0",
+    "@aws-sdk/client-sts": "^3.1194.0",
+    "@aws-sdk/credential-providers": "^3.1194.0",
     "@smithy/signature-v4": "^5.3.0",
-    "@types/aws-lambda": "^8.10.159",
-    "@types/node": "^22.0.0",
-    "amazon-connect-acxd-sdk": "0.3.0",
-    "aws-cdk": "^2.1030.0",
-    "cdk-nag": "3.0.2",
-    "esbuild": "^0.25.0",
-    "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
+    "@types/aws-lambda": "^8.10.166",
+    "@types/node": "^26.6.12",
+    "amazon-connect-acxd-sdk": "0.8.0",
+    "aws-cdk": "^2.1151.0",
+    "cdk-nag": "3.1.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   }
 }
